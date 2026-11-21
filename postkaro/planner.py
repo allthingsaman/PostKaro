@@ -4,7 +4,8 @@ Each platform on its own: the best-scored clips first, `per_day` clips a day at 
 (settings "times"; a second clip on the same day goes 3 hours after the last usual time), starting with
 the first free time at least 20 minutes from now. Times already taken in the queue are skipped.
 
-"Spread over" (spread()): every clip of a video over a time the owner picks, one even gap apart.
+"Spread over" (spread()): every clip of a video over a time the owner picks, one even gap apart, from
+when Schedule is pressed or from a start time the owner picks.
 """
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -14,12 +15,14 @@ from . import db, settings
 LEAD = timedelta(minutes=20)       # time to upload before the first slot (Facebook needs 10 min ahead)
 CLASH = timedelta(minutes=30)      # two posts on one platform closer than this count as the same slot
 MIN_GAP = timedelta(minutes=1)     # "Spread over": never closer together than this
+DAY = timedelta(hours=24)          # Instagram counts its 100 posts in any 24 hours
 
 
-def spread(clips, minutes, now):
+def spread(clips, minutes, now, start=None):
     """clips: clip ids in posting order (clip number order) -> ({clip id: UTC time}, gap).
-    The time is divided into one even gap: the first clip has no time (it goes out when Schedule is
-    pressed), the next one gap later, and so on, so the last goes out just before the time is up.
+    The time is divided into one even gap, so the last clip goes out just before the time is up. Without
+    `start`, the first clip has no time (it goes out when Schedule is pressed) and the rest count from now;
+    with `start` (it must still be ahead), the first clip goes out at that time and the rest follow it.
     A clip's platforms all share its time."""
     n = len(clips)
     if not n:
@@ -29,12 +32,22 @@ def spread(clips, minutes, now):
     gap = timedelta(minutes=minutes) / n
     if gap < MIN_GAP:
         raise ValueError(f'{n} clips need at least {n} minutes (one a minute at most). Pick a longer time.')
-    return {c: (None if k == 0 else now + gap * k) for k, c in enumerate(clips)}, gap
+    if start is None:
+        return {c: (None if k == 0 else now + gap * k) for k, c in enumerate(clips)}, gap
+    if start <= now:
+        raise ValueError('That start time has passed. Pick a later time, or leave it empty to start when you press '
+                         'Schedule.')
+    return {c: start + gap * k for k, c in enumerate(clips)}, gap
 
 
-def day_peak(count, gap):
-    """The most of `count` posts, one every `gap`, that can fall inside any 24 hours."""
-    return min(count, int(timedelta(hours=24) / gap) + 1)
+def busiest_day(times):
+    """The most of these times that fall inside any 24 hours (both ends counted)."""
+    ts, best, j = sorted(times), 0, 0
+    for i, t in enumerate(ts):
+        while ts[j] < t - DAY:
+            j += 1
+        best = max(best, i - j + 1)
+    return best
 
 
 def day_times(platform, s):

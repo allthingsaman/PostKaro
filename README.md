@@ -104,6 +104,7 @@ your live posts.
 | A different time on one platform | Type a time in that platform's own box. |
 | Let PostKaro choose | Press **Plan for me**. |
 | Even gaps over a few hours or days | Use **Spread over**. |
+| Start right after the videos you already scheduled | Use **Spread over**, then press **After my last post**. |
 
 **Empty time:** PostKaro starts uploading as soon as you press Schedule. The clip goes live once the
 platform has finished processing it, usually in a few minutes. Keep the laptop on until the Queue
@@ -120,10 +121,21 @@ PostKaro divides that time evenly between the clips, starting with clip #1:
 - 10 clips over 10 minutes: one clip every minute.
 - 100 clips over 1 day: one clip every 14 minutes 24 seconds.
 
-Clip #1 goes when you press Schedule. All platforms of a clip get the same time. Spread only fills
-in the times. Check them, then press **Schedule** straight away, because the times count from the
-moment you pressed Spread. PostKaro warns you if the plan goes over a daily limit (see
-[Daily limits](#daily-limits)).
+All platforms of a clip get the same time. Spread only fills in the times. Check them, then press
+**Schedule**.
+
+**When the first clip goes out:**
+- **Starting left empty:** clip #1 goes when you press Schedule, and the other times count from the
+  moment you pressed Spread. So press **Schedule** straight away.
+- **A time in Starting:** clip #1 goes at that time, and the others follow it. Example: 160 clips over
+  2 days, starting Sunday 10:13, puts #1 at 10:13, #2 at 10:31, #3 at 10:49, and so on.
+- **After my last post:** fills in Starting for you. PostKaro finds the last post you already
+  scheduled, from any video, and starts one gap after it. Your new video then carries on right where
+  the last one ends, at the same pace. The line next to it shows that last post. If nothing else is
+  scheduled, the button is greyed out.
+
+PostKaro warns you if the plan goes over a daily limit (see [Daily limits](#daily-limits)). For
+Instagram, it also counts the posts you already scheduled from other videos on the same account.
 
 > **Tip for many clips:** over 1 day, more than 100 clips go over Instagram's 100 posts a day. Spread
 > them over 2 days or more.

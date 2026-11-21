@@ -304,13 +304,41 @@ async function home() {
 
 // ---------------------------------------------------------------- Post: one video
 
-let spreadPick = {n: '1', unit: '1440'};               // "Spread over": the last choice (1 day to start)
+let spreadPick = {n: '1', unit: '1440', start: '', auto: false};   // "Spread over": the last choice (1 day, no start)
 const SPREAD_UNITS = [['1', 'minutes'], ['60', 'hours'], ['1440', 'days']];
 
 function fmtGap(sec) {                                  // 864 -> "14 min 24 s", 7200 -> "2 h"
   sec = Math.round(sec);
   const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
   return [d && `${d} d`, h && `${h} h`, m && `${m} min`, s && !d && !h && `${s} s`].filter(Boolean).join(' ') || '0 s';
+}
+
+function spreadRow(lp) {
+  // "Spread over [2] [days] starting [time] [After my last post] [Spread]"; a start that has passed is dropped
+  if (spreadPick.start && spreadPick.start <= (S?.now || '')) Object.assign(spreadPick, {start: '', auto: false});
+  return `<div class="spread" title="Every clip with a platform on, one even gap apart, #1 first. #1 goes at the start time, or when you press Schedule if there is none.">
+    <label for="sp-n">Spread over</label>
+    <input id="sp-n" class="input num" type="number" min="1" max="999" step="1" value="${esc(spreadPick.n)}">
+    <select id="sp-unit" class="select" aria-label="Minutes, hours or days">${SPREAD_UNITS.map(([v, l]) =>
+      `<option value="${v}" ${spreadPick.unit === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label for="sp-start">starting</label>
+    <span class="spread-start"><input id="sp-start" class="input" type="datetime-local" min="${esc(S?.now || '')}" value="${esc(spreadPick.start)}">
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" id="sp-clear" title="Clear: #1 goes when you press Schedule"
+        aria-label="Clear the start time">${icon('x', 14)}</button></span>
+    <button type="button" class="btn" id="sp-last" ${lp ? '' : 'disabled'}
+      title="${lp ? 'Start one gap after the last post already scheduled' : 'Nothing else is scheduled'}">${icon('skip-forward', 16)}After my last post</button>
+    <button class="btn" id="spread">${icon('clock', 16)}Spread</button>
+    ${lp ? `<span class="spread-hint">Your last scheduled post: <b>${esc(whenText(lp.when))}</b> · #${lp.no} ${esc(cut(lp.video, 32))}</span>` : ''}
+  </div>`;
+}
+const cut = (t, n) => (t = t || '').length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+function spreadClips(live) {                            // clips Spread spaces out: a platform on, still a draft
+  return live.filter(c => PLATS.some(p => c.posts[p]?.state === 'draft' && c.posts[p].enabled)).length;
+}
+function afterLast(lp, clips) {                         // one even gap after the last scheduled post, next whole minute
+  const minutes = Number($('#sp-n').value) * Number($('#sp-unit').value);
+  const gap = clips && minutes > 0 ? minutes * 60000 / clips : 0;
+  return new Date(Math.ceil((Date.parse(lp.when.slice(0, 16) + ':00Z') + gap) / 60000) * 60000).toISOString().slice(0, 16);
 }
 
 function batchBar(live) {
@@ -338,16 +366,10 @@ async function batchPage(id) {
           <span>${live.length} clip${live.length === 1 ? '' : 's'}</span>
           ${b.source_url ? `<a class="link" href="${esc(b.source_url)}" target="_blank" rel="noopener">Full video</a>` : ''}</div></div>
         <div class="actions">
-          <div class="spread" title="Every clip with a platform on, one even gap apart, #1 first. The first goes when you press Schedule.">
-            <label for="sp-n">Spread over</label>
-            <input id="sp-n" class="input num" type="number" min="1" max="999" step="1" value="${esc(spreadPick.n)}">
-            <select id="sp-unit" class="select" aria-label="Minutes, hours or days">${SPREAD_UNITS.map(([v, l]) =>
-              `<option value="${v}" ${spreadPick.unit === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-            <button class="btn" id="spread">${icon('clock', 16)}Spread</button>
-          </div>
           <button class="btn" id="plan" title="Fill in times: your usual time on each platform, best clips first">${icon('calendar-clock', 16)}Plan for me</button>
           <button class="btn btn-primary" id="sched">${icon('send', 16)}<span id="sched-label">Schedule</span></button>
         </div></div>
+      ${spreadRow(b.last_post)}
     </div>
     ${batchBar(live)}
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
@@ -359,7 +381,7 @@ async function batchPage(id) {
     ${removed.length ? `<section class="removed"><details class="disclose"><summary>${icon('chevron-right', 14)}Removed clips (${removed.length})</summary>
       <div class="list">${removed.map(c => `<div class="row"><span class="grow"><span class="title">#${c.no} ${esc(c.title)}</span></span>
         <button class="btn btn-sm" data-restore="${c.id}">${icon('undo-2', 14)}Restore</button></div>`).join('')}</div></details></section>` : ''}`;
-  wireBatch(id);
+  wireBatch(id, b, live);
   $$('[data-batch-plat][data-mixed="1"]').forEach(i => { i.indeterminate = true; });
   $$('[data-batch-plat]').forEach(inp => inp.onchange = async () => {
     try {
@@ -473,7 +495,7 @@ function msgsHTML(p) {
     (p.note ? `<li class="warn">${icon('info', 14)}<span>${esc(p.note)}</span></li>` : '');
 }
 
-function wireBatch(bid) {
+function wireBatch(bid, b, live) {
   const clips = $('#clips');
   const savers = {};
   const save = async (row, field, value) => {
@@ -563,16 +585,28 @@ function wireBatch(bid) {
       toast('Times filled in. Change any you like, then schedule.', 'ok');
     } catch (err) { toast(err.message, 'bad'); }
   };
+  const lp = b.last_post, nClips = spreadClips(live), startEl = $('#sp-start');
+  const syncStart = () => { $('#sp-clear').hidden = !startEl.value; spreadPick.start = startEl.value; };
+  if (spreadPick.auto && lp) startEl.value = afterLast(lp, nClips);   // still "after my last post": follow its gap
+  syncStart();
+  startEl.oninput = () => { spreadPick.auto = false; syncStart(); };
+  $('#sp-clear').onclick = () => { startEl.value = ''; spreadPick.auto = false; syncStart(); startEl.focus(); };
+  $('#sp-last').onclick = () => { if (lp) { startEl.value = afterLast(lp, nClips); spreadPick.auto = true; syncStart(); } };
+  ['#sp-n', '#sp-unit'].forEach(sel => $(sel).addEventListener('input', () => {
+    Object.assign(spreadPick, {n: $('#sp-n').value, unit: $('#sp-unit').value});
+    if (spreadPick.auto && lp) { startEl.value = afterLast(lp, nClips); syncStart(); }
+  }));
   $('#spread').onclick = async e => {
-    const n = Number($('#sp-n').value), unit = $('#sp-unit').value;
-    spreadPick = {n: $('#sp-n').value, unit};
+    const n = Number($('#sp-n').value), unit = $('#sp-unit').value, start = startEl.value;
+    Object.assign(spreadPick, {n: $('#sp-n').value, unit, start});
     if (!(n > 0)) { $('#sp-n').focus(); return toast('Type how many minutes, hours or days to spread the clips over.', 'bad'); }
     try {
-      const r = await busy(e.currentTarget, () => api(`/batch/${bid}/spread`, 'POST', {minutes: n * Number(unit)}));
+      const r = await busy(e.currentTarget, () => api(`/batch/${bid}/spread`, 'POST', {minutes: n * Number(unit), start: start || null}));
       await batchPage(bid);
       const word = {1: 'minute', 60: 'hour', 1440: 'day'}[unit] + (n === 1 ? '' : 's');
-      toast(`${r.clips} clips over ${n} ${word}: one every ${fmtGap(r.gap)}, #1 first (it goes when you press ` +
-            `Schedule). Check the times, then press Schedule.${r.instagram && n * Number(unit) > 60
+      toast(`${r.clips} clips over ${n} ${word}: one every ${fmtGap(r.gap)}, ` +
+            (r.first ? `#1 at ${whenText(r.first)}.` : '#1 first (it goes when you press Schedule).') +
+            ` Check the times, then press Schedule.${r.instagram && n * Number(unit) > 60
               ? ' Instagram posts need this computer on at their times.' : ''}`, 'ok', 12000);
       r.warnings.forEach(w => toast(w, 'bad', 20000));
     } catch (err) { toast(err.message, 'bad'); }

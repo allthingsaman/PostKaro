@@ -136,7 +136,7 @@ def batch_view(bid):
                        for p in db.rows('SELECT * FROM posts WHERE clip_id=?', (c['id'],))}
         out.append(cv)
     return {**{k: b[k] for k in ('id', 'project', 'title', 'channel', 'source_url')},
-            'own': kit.is_own(b, s), 'clips': out}
+            'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post()}
 
 
 def account_view(a):
@@ -307,25 +307,61 @@ INSTAGRAM_DAY = 100                # published posts a day for one Instagram acc
 
 def spread(request, body):
     """"Spread over": even times for the batch's ticked drafts, in clip number order (still drafts:
-    Schedule sends them). Warns when a daily limit would be passed."""
+    Schedule sends them), from now or from the start time picked ('YYYY-MM-DDTHH:MM', the user's time
+    zone). Warns when a daily limit would be passed."""
     bid = int(request.path_params['id'])
-    rows = db.rows("SELECT p.id, p.platform, c.id clip FROM posts p JOIN clips c ON c.id=p.clip_id "
+    rows = db.rows("SELECT p.*, c.id clip FROM posts p JOIN clips c ON c.id=p.clip_id "
                    "WHERE c.batch_id=? AND c.removed=0 AND p.enabled=1 AND p.state='draft' ORDER BY c.no, p.id", (bid,))
     order = list(dict.fromkeys(r['clip'] for r in rows))           # each clip once, in clip number order
-    times, gap = planner.spread(order, float(body.get('minutes') or 0), db.now())
+    now = db.now()
+    try:
+        start = settings.from_local(body['start']) if body.get('start') else None
+    except ValueError:
+        raise ApiError('Type the start as a date and a time.')
+    times, gap = planner.spread(order, float(body.get('minutes') or 0), now, start)
     for r in rows:
         db.update_post(r['id'], when_utc=db.iso(times[r['clip']]))
     count = {p: sum(r['platform'] == p for r in rows) for p in ('youtube', 'instagram', 'facebook')}
-    warnings = []
-    peak = planner.day_peak(count['instagram'], gap)
-    if peak > INSTAGRAM_DAY:
-        warnings.append(f'Up to {peak} Instagram posts fall in one day, and Instagram allows {INSTAGRAM_DAY} a day '
-                        'per account, so the rest would fail. Spread over more time.')
-    if count['youtube'] > YOUTUBE_DAY:
-        warnings.append(f"{count['youtube']} YouTube posts: PostKaro uploads them all right away (YouTube makes each "
-                        f'one live at its time), and your Google project may upload {YOUTUBE_DAY} a day, so the rest '
-                        'would fail until the next day.')
-    return {'clips': len(order), 'gap': gap.total_seconds(), 'warnings': warnings, 'instagram': count['instagram']}
+    return {'clips': len(order), 'gap': gap.total_seconds(), 'instagram': count['instagram'],
+            'first': settings.to_local(start) if start else None,
+            'warnings': instagram_day_warnings([r for r in rows if r['platform'] == 'instagram'], times, now)
+            + ([f"{count['youtube']} YouTube posts: PostKaro uploads them all right away (YouTube makes each one live "
+                f'at its time), and your Google project may upload {YOUTUBE_DAY} a day, so the rest would fail until '
+                'the next day.'] if count['youtube'] > YOUTUBE_DAY else [])}
+
+
+def instagram_day_warnings(rows, times, now):
+    """Instagram allows 100 posts in any 24 hours per account. Counts the spread's posts together with the
+    ones already on their way to the same account (from other videos too) and the ones it posted in the
+    last day."""
+    mine = {}
+    for r in rows:
+        acc = db.post_account(r)
+        mine.setdefault(acc and acc['account_id'], (acc, []))[1].append(times[r['clip']] or now)
+    out = []
+    for key, (acc, new) in mine.items():
+        others = []
+        for p in db.rows(f"SELECT * FROM posts WHERE platform='instagram' AND (state IN ({','.join('?' * len(db.ACTIVE))}) "
+                         "OR (state='live' AND posted_at > ?))", (*db.ACTIVE, db.iso(now - planner.DAY))):
+            a = db.post_account(p)
+            if (a and a['account_id']) == key:
+                others.append(db.parse(p['posted_at'] if p['state'] == 'live' else p['when_utc']) or now)
+        peak = planner.busiest_day(new + others)
+        if peak > INSTAGRAM_DAY:
+            where = f' on {acc["name"]}' if acc else ''
+            also = ", counting the posts already scheduled there" if planner.busiest_day(new) < peak else ''
+            out.append(f'Up to {peak} Instagram posts{where} fall in one day{also}, and Instagram allows '
+                       f'{INSTAGRAM_DAY} a day per account, so the rest would fail. Spread over more time, or start later.')
+    return out
+
+
+def last_post():
+    """The latest post still on its way (any video), so a new spread can start after it."""
+    p = db.one(f"SELECT p.when_utc, p.platform, c.no, b.title, b.project FROM posts p JOIN clips c ON c.id=p.clip_id "
+               f"JOIN batches b ON b.id=c.batch_id WHERE p.state IN ({','.join('?' * len(db.ACTIVE))}) AND p.when_utc > ? "
+               "ORDER BY p.when_utc DESC LIMIT 1", (*db.ACTIVE, db.iso(db.now())))
+    return p and {'when': settings.to_local(db.parse(p['when_utc'])), 'platform': p['platform'], 'no': p['no'],
+                  'video': p['title'] or p['project']}
 
 
 def batch_platform(request, body):

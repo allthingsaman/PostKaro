@@ -231,10 +231,24 @@ class TestPlanner(unittest.TestCase):
         with self.assertRaises(ValueError):
             planner.spread([], 60, datetime(2026, 11, 20, tzinfo=UTC))
 
-    def test_day_peak(self):
-        self.assertEqual(planner.day_peak(100, timedelta(minutes=14, seconds=24)), 100)   # 100 in one day: fits
-        self.assertEqual(planner.day_peak(150, timedelta(minutes=14, seconds=24)), 101)   # more would pass 100
-        self.assertEqual(planner.day_peak(30, timedelta(hours=2)), 13)
+    def test_spread_over_from_a_start_time(self):
+        """With a start time, #1 goes at it and the rest follow one gap apart; a start that has passed is refused."""
+        now = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+        start = now + timedelta(hours=5)
+        times, gap = planner.spread([1, 2, 3], 30, now, start)
+        self.assertEqual(gap, timedelta(minutes=10))
+        self.assertEqual([times[k] for k in (1, 2, 3)], [start, start + timedelta(minutes=10), start + timedelta(minutes=20)])
+        with self.assertRaises(ValueError) as cm:
+            planner.spread([1, 2], 30, now, now - timedelta(minutes=1))
+        self.assertIn('has passed', str(cm.exception))
+
+    def test_busiest_day(self):
+        t0 = datetime(2026, 11, 20, tzinfo=UTC)
+        every = lambda n, gap: [t0 + gap * k for k in range(n)]
+        self.assertEqual(planner.busiest_day(every(100, timedelta(minutes=14, seconds=24))), 100)   # 100 in one day: fits
+        self.assertEqual(planner.busiest_day(every(150, timedelta(minutes=14, seconds=24))), 101)   # more would pass 100
+        self.assertEqual(planner.busiest_day(every(30, timedelta(hours=2))), 13)
+        self.assertEqual(planner.busiest_day([]), 0)
 
     def test_spread_best_first(self):
         s = settings.load()
@@ -528,6 +542,52 @@ class TestServer(Base):
             self.assertAlmostEqual((db.parse(x['when_utc']) - before).total_seconds(), 300, delta=5)
         r = self.c.post(f'/api/batch/{bid}/spread', json={'minutes': 1}, headers=self.h)
         self.assertEqual(r.status_code, 400)                          # 2 clips need at least 2 minutes
+
+    def test_spread_over_from_a_start_time(self):
+        """A start time: #1 at it, #2 one gap later; one that has passed is refused; the page learns the last
+        post already on its way (from any video), to start the next spread after it."""
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        bid = db.one('SELECT id FROM batches')['id']
+        self.assertIsNone(self.c.get(f'/api/batch/{bid}', headers=self.h).json()['last_post'])
+        start = settings.to_local(db.now() + timedelta(hours=3))
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'minutes': 60, 'start': start}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()['first'], start)
+        first = settings.from_local(start)
+        rows = db.rows('SELECT p.when_utc, c.no FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.enabled=1')
+        self.assertEqual({x['no'] for x in rows}, {1, 2})
+        for x in rows:
+            self.assertEqual(db.parse(x['when_utc']), first + timedelta(minutes=30) * (x['no'] - 1))
+        past = settings.to_local(db.now() - timedelta(minutes=5))
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'minutes': 60, 'start': past}, headers=self.h)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('has passed', r.json()['error'])
+        db.run("UPDATE posts SET state='scheduled' WHERE enabled=1")      # scheduled: now the posts to start after
+        lp = self.c.get(f'/api/batch/{bid}', headers=self.h).json()['last_post']
+        self.assertEqual((lp['when'], lp['no']), (settings.to_local(first + timedelta(minutes=30)), 2))
+
+    def test_spread_counts_instagram_posts_of_other_videos(self):
+        """Instagram's 100 a day counts the posts already on their way to the same account, from other videos too;
+        posts to another account don't count."""
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        bid = db.one('SELECT id FROM batches')['id']
+        for k in range(100):                                           # another video: 100 Instagram posts today
+            db.run("INSERT INTO posts (clip_id, platform, state, when_utc) VALUES (?, 'instagram', 'scheduled', ?)",
+                   (9000 + k, db.iso(db.now() + timedelta(minutes=10 * (k + 1)))))
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'minutes': 60}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        warn = [w for w in r.json()['warnings'] if 'Instagram' in w]
+        self.assertEqual(len(warn), 1, r.json()['warnings'])
+        self.assertIn('on myhandle', warn[0])
+        self.assertIn('already scheduled', warn[0])
+        db.save_account('instagram', 'IG2', 'other', extra={'meta_user': 'U1'}, active=False)
+        db.run("UPDATE posts SET account='IG2' WHERE clip_id >= 9000")
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'minutes': 60}, headers=self.h)
+        self.assertEqual([w for w in r.json()['warnings'] if 'Instagram' in w], [])
 
     def test_platform_switch_for_every_clip(self):
         self.c.cookies.set('pk', self.key)
