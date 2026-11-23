@@ -16,7 +16,7 @@ HOME = tempfile.mkdtemp(prefix='postkaro-test-')
 os.environ.update(POSTKARO_HOME=HOME, POSTKARO_VAULT='file', POSTKARO_NO_NOTIFY='1')
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from postkaro import covers, db, kit, paths, planner, rules, settings, vault, worker  # noqa: E402
+from postkaro import covers, db, kit, paths, planner, rules, settings, studio, vault, worker  # noqa: E402
 from postkaro import platforms  # noqa: E402
 from postkaro.platforms.base import Platform, PlatformError  # noqa: E402
 
@@ -208,6 +208,77 @@ class TestKit(Base):
         (d / 'post.json').write_text(json.dumps({'postkit': 99, 'clips': []}))
         with self.assertRaises(ValueError):
             kit.load(d)
+
+
+FAKE_RUN = """import json, sys, time
+args = sys.argv[1:]
+if '--apply' in args or '--undo' in args:
+    changes = sys.stdin.read() if '--apply' in args else ''
+    print('STEP saved', flush=True)
+    for step in ('cut', 'edit', 'check'):
+        print('STEP ' + step, flush=True)
+        print('   working on ' + step, flush=True)
+    ok = 'bad' not in changes
+    print('RESULT ' + json.dumps({'ok': ok, 'clip': int(args[args.index('--clip') + 1])}), flush=True)
+    sys.exit(0 if ok else 1)
+print(json.dumps({'clip': int(args[args.index('--clip') + 1]), 'start': 10.0, 'end': 15.0, 'edges': {'start': [], 'end': []},
+                  'captions': [], 'hidden': [], 'framing': 'auto', 'framings': [], 'emoji': [], 'moods': [], 'whooshes': True}))
+"""
+
+
+class TestStudio(Base):
+    """0.9: the review studio calls ClipKaro's `run.py studio` (a stand-in here) and follows its render."""
+
+    def clipkaro(self):
+        root = Path(self.tmp) / 'Claude_Clipper'
+        (root / 'clipper').mkdir(parents=True)
+        (root / 'clipper' / 'studio.py').write_text('')
+        (root / 'run.py').write_text(FAKE_RUN)
+        proj = clipkaro_project(root / 'output')
+        return root, kit.import_kit(proj)
+
+    def wait(self, jid):
+        for _ in range(200):
+            j = studio.job_view(jid)
+            if j['state'] != 'running':
+                return j
+            import time
+            time.sleep(0.05)
+        self.fail('the job never ended')
+
+    def test_found_only_in_a_clipkaro_folder(self):
+        root, bid = self.clipkaro()
+        b = db.one('SELECT * FROM batches WHERE id=?', (bid,))
+        self.assertEqual(studio.clipkaro_of(b), (root, 'my-video-abc123'))
+        other = kit.import_kit(clipkaro_project(Path(self.tmp) / 'elsewhere'))     # not in a ClipKaro output/
+        self.assertIsNone(studio.clipkaro_of(db.one('SELECT * FROM batches WHERE id=?', (other,))))
+        c = db.one('SELECT id FROM clips WHERE batch_id=?', (other,))
+        with self.assertRaises(studio.StudioError):
+            studio.info(c['id'])
+
+    def test_info_apply_and_refresh(self):
+        root, bid = self.clipkaro()
+        c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))
+        info = studio.info(c['id'])
+        self.assertEqual((info['clip'], info['no'], info['job']), (1, 1, None))
+        self.assertEqual(len(info['posts']), 3)
+        j = self.wait(studio.start(c['id'], {'end': 14.0}))
+        self.assertEqual(j['state'], 'done')
+        self.assertEqual(j['steps'], ['saved', 'cut', 'edit', 'check'])
+        bad = self.wait(studio.start(c['id'], {'framing': 'bad'}))
+        self.assertEqual(bad['state'], 'failed')
+        self.assertTrue(any('working on' in ln for ln in bad['lines']))
+
+    def test_an_uploaded_post_blocks_the_change(self):
+        root, bid = self.clipkaro()
+        c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))
+        p = db.one("SELECT id FROM posts WHERE clip_id=? AND platform='youtube'", (c['id'],))
+        db.update_post(p['id'], state='waiting')
+        with self.assertRaises(studio.StudioError) as e:
+            studio.start(c['id'], {'end': 14.0})
+        self.assertIn('YouTube', str(e.exception))
+        db.update_post(p['id'], state='live')                 # live: allowed, the page says the post stays
+        self.assertEqual(studio.blockers(c['id']), '')
 
 
 class TestPlanner(unittest.TestCase):

@@ -9,6 +9,7 @@ postkaro/
   server.py              the local web server: the page, its API, video files and stills, login returns
   worker.py              the background loop: moves each post along, checks logins, sends notifications
   kit.py                 reads post.json or a ClipKaro project folder into drafts
+  studio.py              the Studio: asks ClipKaro to change one clip and make it again, follows the job
   planner.py             "Plan for me"
   rules.py               each platform's limits (errors block, warnings only show)
   db.py                  SQLite: batches, clips, posts, accounts, events (no secrets)
@@ -124,6 +125,18 @@ am I?".
 
 - **The link:** ClipKaro runs `python run.py link <project folder>` inside PostKaro, and prints the link
   it gets back.
+
+## The Studio (`studio.py`, 0.9)
+A batch whose kit is a ClipKaro project folder (`<ClipKaro>/output/<project>`, with `clipper/studio.py` there)
+can be fixed on the Studio page. PostKaro does no video work: `GET /api/studio/clip/{id}` runs
+`python <ClipKaro>/run.py studio <project> --clip N` (JSON: start/end and the words around them, the captions,
+framing, emojis, sounds); `POST .../apply {changes}` and `.../undo` start a job in a thread that runs
+`studio --apply -` (changes on stdin) or `--undo` and reads its `STEP` / `RESULT` lines; `GET /api/studio/job/{id}`
+is what the page polls. One job per clip at a time (ClipKaro also locks the video). A change is refused while
+a post of the clip is uploading, processing, waiting or publishing (the platform has the old copy: cancel
+first); live posts are only mentioned. After a job: the clip's length and size are read again and a "frame"
+thumbnail is made again from the new video; the clip's media and still URLs carry the file's time (`?v=`), so
+the browser never shows the old video.
 
 ## Tests
 

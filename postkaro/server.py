@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, covers, db, kit, paths, planner, rules, settings, vault, worker
+from . import __version__, covers, db, kit, paths, planner, rules, settings, studio, vault, worker
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -94,6 +94,38 @@ def with_lock(pid):
     return lk
 
 
+# ---------- the review studio (0.9) ----------
+
+def studio_list(request, body):
+    """The videos whose clips can be fixed here (ClipKaro project folders), newest first, with their clips."""
+    out = []
+    for b in db.rows('SELECT * FROM batches ORDER BY id DESC'):
+        if not studio.clipkaro_of(b):
+            continue
+        clips = [clip_view(c) for c in db.rows('SELECT * FROM clips WHERE batch_id=? AND removed=0 ORDER BY no', (b['id'],))]
+        out.append({'id': b['id'], 'title': b['title'] or b['project'], 'channel': b['channel'], 'clips': clips})
+    return out
+
+
+def studio_clip(request, body):
+    return studio.info(int(request.path_params['id']))
+
+
+def studio_apply(request, body):
+    changes = body.get('changes')
+    if not isinstance(changes, dict) or not changes:
+        raise ApiError('Nothing to change.')
+    return {'job': studio.start(int(request.path_params['id']), changes)}
+
+
+def studio_undo(request, body):
+    return {'job': studio.start(int(request.path_params['id']), undo=True)}
+
+
+def studio_job(request, body):
+    return studio.job_view(request.path_params['jid'])
+
+
 # ---------- views ----------
 
 def post_view(p, clip, s):
@@ -112,10 +144,12 @@ def clip_view(c):
     warn = []                                  # "not your video" is shown once, above all the clips
     if c['note']:
         warn.append(f"Honesty note: {c['note']}")
+    f = Path(c['file'])
+    v = int(f.stat().st_mtime) if f.exists() else 0      # a re-rendered clip (Studio) gets a fresh URL, not the cache
     return {'id': c['id'], 'no': c['no'], 'title': c['title'], 'duration': c['duration'], 'score': c['score'],
             'deep': bool(c['deep']), 'removed': bool(c['removed']), 'warnings': warn,
-            'exists': Path(c['file']).exists(), 'media': f"/media/clip/{c['id']}",
-            'thumb': cover_url(c) or f"/media/thumb/{c['id']}", 'cover': cover_url(c),
+            'exists': f.exists(), 'media': f"/media/clip/{c['id']}?v={v}",
+            'thumb': cover_url(c) or f"/media/thumb/{c['id']}?v={v}", 'cover': cover_url(c),
             'cover_kind': c.get('cover_kind'), 'cover_ms': c.get('cover_ms'), 'cover_text': covers.describe(c)}
 
 
@@ -136,7 +170,8 @@ def batch_view(bid):
                        for p in db.rows('SELECT * FROM posts WHERE clip_id=?', (c['id'],))}
         out.append(cv)
     return {**{k: b[k] for k in ('id', 'project', 'title', 'channel', 'source_url')},
-            'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post()}
+            'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post(),
+            'studio': studio.clipkaro_of(b) is not None}
 
 
 def account_view(a):
@@ -700,6 +735,10 @@ def routes():
         R('/api/clip/{id:int}/remove', api(remove_clip), methods=['POST']),
         R('/api/clip/{id:int}/restore', api(remove_clip), methods=['POST']),
         R('/api/queue', api(queue)), R('/api/posted', api(posted)),
+        R('/api/studio', api(studio_list)), R('/api/studio/clip/{id:int}', api(studio_clip)),
+        R('/api/studio/clip/{id:int}/apply', api(studio_apply), methods=['POST']),
+        R('/api/studio/clip/{id:int}/undo', api(studio_undo), methods=['POST']),
+        R('/api/studio/job/{jid}', api(studio_job)),
         R('/api/settings', api(save_settings), methods=['PUT']),
         R('/api/apps/{name}', api(save_app), methods=['POST']),
         R('/api/apps/{name}', api(delete_app), methods=['DELETE']),

@@ -230,6 +230,7 @@ async function loadState() {
 const ROUTES = [
   [/^#?\/?$/, 'post', home], [/^#\/post\/(\d+)$/, 'post', batchPage], [/^#\/queue$/, 'queue', queuePage],
   [/^#\/posted$/, 'posted', postedPage], [/^#\/accounts$/, 'accounts', accountsPage],
+  [/^#\/studio$/, 'studio', studioHome], [/^#\/studio\/(\d+)$/, 'studio', studioClip],
 ];
 async function route() {
   clearInterval(timer);
@@ -375,7 +376,7 @@ async function batchPage(id) {
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
       less reach. You decide. Your own channels are listed in <a class="link" href="#/accounts">Accounts</a>.</span></div>`}
-    <div id="clips">${live.map(c => clipHTML(c)).join('')}</div>
+    <div id="clips">${live.map(c => clipHTML(c, b.studio)).join('')}</div>
     ${live.length ? '' : `<div class="empty batch-notice"><h2>No clips left</h2>
       <p>Every clip of this video was removed. Restore one below.</p></div>`}
     ${removed.length ? `<section class="removed"><details class="disclose"><summary>${icon('chevron-right', 14)}Removed clips (${removed.length})</summary>
@@ -394,7 +395,7 @@ async function batchPage(id) {
   timer = setInterval(() => refreshStates(id), 5000);
 }
 
-function clipHTML(c) {
+function clipHTML(c, studio = false) {
   return `<section class="clip" data-clip="${c.id}">
     <div class="clip-video">${c.exists
       ? `<video src="${c.media}" poster="${c.thumb}" controls preload="none" playsinline aria-label="Clip ${c.no}"></video>
@@ -405,6 +406,7 @@ function clipHTML(c) {
           <h2><span class="sr-only">Clip ${c.no}: </span>${esc(c.title)}</h2>
           <div class="meta"><span class="num">${fmtDur(c.duration)}</span>${c.score != null ? `<span>Clip score ${c.score}</span>` : ''}
             ${c.deep ? '<span>Deep clip</span>' : ''}</div></div>
+        ${studio ? `<a class="btn btn-sm" href="#/studio/${c.id}" title="Move the start or end, fix a caption word, change the framing, an emoji or a sound; only this clip is made again">${icon('wand-sparkles', 15)}Fix</a>` : ''}
         ${Object.values(c.posts).some(p => p.state === 'draft') ? `<button class="btn btn-sm" data-post-now="${c.id}"
           title="Upload this clip now to its ticked platforms; each goes live as soon as it is processed">${icon('send', 15)}Post now</button>` : ''}
         <button class="btn btn-ghost btn-icon btn-sm btn-danger" data-remove="${c.id}" title="Remove from this video" aria-label="Remove clip ${c.no}">${icon('trash-2', 16)}</button>
@@ -1061,3 +1063,236 @@ async function connect(name, btn) {
   route();
   setInterval(() => loadState().catch(() => {}), 30000);
 })();
+
+// ---------------------------------------------------------------- Studio (0.9): fix a clip, render only it again
+
+async function studioHome() {
+  const list = await api('/studio');
+  $('#main').innerHTML = `
+    <div class="page-head"><div><h1>Studio</h1>
+      <p class="lead">Fix a finished clip by clicking: move its start or end, correct a caption word, change the
+        framing, switch an emoji or a sound off. Only that clip is made again; your posts keep their texts.</p></div></div>
+    ${list.length ? list.map(b => `
+      <section class="section studio-video">
+        <div class="section-head"><h2>${esc(b.title)} <span class="count-label">${b.clips.length}</span></h2>
+          <a class="link" href="#/post/${b.id}">Posts</a></div>
+        <div class="studio-grid">${b.clips.map(c => `
+          <a class="studio-tile" href="#/studio/${c.id}">
+            <img class="studio-thumb" src="${c.thumb}" alt="" loading="lazy">
+            <span class="studio-tile-text"><span class="num">#${c.no}</span> ${esc(c.title)}<small class="num">${fmtDur(c.duration)}</small></span>
+          </a>`).join('')}</div>
+      </section>`).join('')
+    : `<div class="empty"><h2>Nothing to fix yet</h2>
+        <p>Videos added from a ClipKaro project folder show up here (ClipKaro v2.10 or newer).</p></div>`}`;
+}
+
+let ST = null;          // the open clip: {info, ch: pending changes}
+
+function fmtClock(sec) {                                 // 5437.03 -> "1:30:37"
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + ':' + String(s).padStart(2, '0');
+}
+
+function stChanges() {                                   // the pending changes as ClipKaro takes them
+  const c = ST.ch, out = {};
+  if (c.start != null) out.start = c.start;
+  if (c.end != null) out.end = c.end;
+  if (c.framing) out.framing = c.framing;
+  const words = Object.entries(c.words).map(([i, v]) => ({i: +i, ...v}));
+  if (words.length) out.words = words;
+  if (c.emoji) out.emoji_off = [...c.emoji];
+  if (c.moods) out.moods_off = [...c.moods];
+  if (c.whooshes != null) out.whooshes = c.whooshes;
+  return out;
+}
+
+function stCount() {
+  const c = stChanges();
+  return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null)
+    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0);
+}
+
+async function studioClip(cid) {
+  $('#main').innerHTML = `<p class="muted">${icon('loader-circle', 16, 'spin')} Reading the clip from ClipKaro…</p>`;
+  const info = await api('/studio/clip/' + cid);
+  ST = {info, ch: {words: {}}};
+  studioDraw();
+  if (info.job) studioFollow(info.job);
+}
+
+function studioDraw() {
+  const d = ST.info, c = ST.ch;
+  const live = d.posts.filter(p => p.state === 'live').map(p => NAMES[p.platform]);
+  const up = d.posts.filter(p => ['uploading', 'processing', 'waiting', 'publishing'].includes(p.state)).map(p => NAMES[p.platform]);
+  const start = c.start ?? d.start, end = c.end ?? d.end;
+  const first = d.edges.start.find(w => w.s >= start - 0.05), last = [...d.edges.end].reverse().find(w => w.e <= end + 0.05);
+  const edge = (list, kind) => list.map(w => {
+    const inside = kind === 'start' ? w.s >= start - 0.05 : w.e <= end + 0.05;
+    const here = w === (kind === 'start' ? first : last);
+    return `<button type="button" class="word ${inside ? 'in' : 'out'} ${here ? 'here' : ''}" data-edge="${kind}"
+      data-t="${kind === 'start' ? w.s : w.e}" title="${kind === 'start' ? 'Start here' : 'End after this word'} (${fmtClock(kind === 'start' ? w.s : w.e)})">${esc(w.w)}</button>`;
+  }).join(' ');
+  const wordBtn = w => {
+    const fix = c.words[w.i];
+    const shown = fix ? (fix.hide ? `<s>${esc(w.text)}</s>` : `<s>${esc(w.text)}</s> ${esc(fix.text)}`) : esc(w.text);
+    return w.i == null ? `<span class="word fixed-off">${esc(w.text)}</span>`
+      : `<button type="button" class="word cap ${fix ? 'changed' : ''}" data-word="${w.i}" data-text="${esc(w.text)}"
+          title="Fix or hide this word">${shown}</button>`;
+  };
+  const emojiOff = c.emoji ?? new Set(d.emoji.filter(e => !e.on).map(e => e.word));
+  const moodOff = c.moods ?? new Set(d.moods.filter(m => !m.on).map(m => m.t));
+  const whoosh = c.whooshes ?? d.whooshes;
+  const FR = {auto: 'Automatic', left: 'Left person', right: 'Right person', center: 'Centre', split: 'Both people', full: 'Whole picture'};
+  const n = stCount();
+  $('#main').innerHTML = `
+    <div class="sticky-head">
+      <a class="back" href="#/post/${d.batch_id}">${icon('arrow-left', 14)}${esc(d.video_title)}</a>
+      <div class="page-head"><div style="min-width:0"><h1><span class="num">#${d.no}</span> ${esc(d.title)}</h1>
+        <div class="meta"><span class="num">${fmtDur(d.duration)}</span><span>${d.pieces} piece${d.pieces === 1 ? '' : 's'}</span>
+          <span>in the video ${fmtClock(d.start)}–${fmtClock(d.end)}</span></div></div>
+        <div class="actions">
+          ${d.can_undo ? `<button class="btn" id="st-undo" title="Put the clip back as it was before the last change">${icon('undo-2', 16)}Undo last change</button>` : ''}
+          <button class="btn btn-primary" id="st-go" ${n ? '' : 'disabled'}>${icon('refresh-cw', 16)}Make the clip again${n ? ` <span class="num">(${n})</span>` : ''}</button>
+        </div></div>
+    </div>
+    ${up.length ? `<div class="notice warn">${icon('triangle-alert')}<span>Already uploaded to <b>${up.join(', ')}</b>, not live yet.
+      To change this clip, cancel that post first (Queue), then schedule it again.</span></div>` : ''}
+    ${live.length ? `<div class="notice">${icon('info')}<span>Live on ${live.join(', ')}: that post stays as it is. A fixed
+      clip can be scheduled again.</span></div>` : ''}
+    <div id="st-job"></div>
+    <div class="studio">
+      <div class="studio-video">${d.edited ? `<video id="st-video" src="/media/clip/${d.clip_id}?v=${Math.floor(d.updated || 0)}"
+        poster="/media/thumb/${d.clip_id}?v=${Math.floor(d.updated || 0)}" controls playsinline preload="metadata"
+        aria-label="Clip ${d.no}"></video>` : '<div class="gone">Not edited yet</div>'}</div>
+      <div class="studio-tools">
+        <section class="panel studio-panel">
+          <h2>Start</h2>
+          <p class="hint">Click the word the clip should start on. Grey words are before the clip.</p>
+          <div class="words">${edge(d.edges.start, 'start')}</div>
+          ${c.start != null ? `<p class="studio-change">${icon('check', 14)}Starts ${c.start < d.start ? 'earlier' : 'later'} by ${Math.abs(c.start - d.start).toFixed(1)} s
+            <button type="button" class="btn-link" data-reset="start">Keep the old start</button></p>` : ''}
+          <h2>End</h2>
+          <p class="hint">Click the last word the clip should keep. Grey words are after the clip.</p>
+          <div class="words">${edge(d.edges.end, 'end')}</div>
+          ${c.end != null ? `<p class="studio-change">${icon('check', 14)}Ends ${c.end > d.end ? 'later' : 'earlier'} by ${Math.abs(c.end - d.end).toFixed(1)} s
+            <button type="button" class="btn-link" data-reset="end">Keep the old end</button></p>` : ''}
+        </section>
+        <section class="panel studio-panel">
+          <h2>Captions</h2>
+          <p class="hint">Click a word to fix or hide it. The sound never changes.</p>
+          <div class="caps">${d.captions.map(g => `<div class="cap-row"><span class="num faint">${g.t.toFixed(1)}</span>
+            <span class="words">${g.words.map(wordBtn).join(' ')}</span></div>`).join('') || '<p class="muted">No captions in this clip.</p>'}</div>
+          ${d.hidden.length ? `<details class="disclose"><summary>${icon('chevron-right', 14)}Words without a caption (${d.hidden.length})</summary>
+            <p class="hint">Unclear speech or a game character. Click one to show it.</p>
+            <div class="words">${d.hidden.map(w => `<button type="button" class="word ${c.words[w.i]?.show ? 'changed' : 'out'}" data-show="${w.i}"
+              title="Show a caption for it">${esc(w.w)}</button>`).join(' ')}</div></details>` : ''}
+        </section>
+        ${d.framings.length ? `<section class="panel studio-panel">
+          <h2>Framing</h2>
+          <p class="hint">Who the whole clip shows.${d.framing === 'custom' ? ' Now: set moment by moment by Claude.' : ''}</p>
+          <div class="seg" role="group" aria-label="Framing">${d.framings.map(f =>
+            `<button type="button" data-framing="${f}" aria-pressed="${(c.framing || d.framing) === f}">${FR[f]}</button>`).join('')}</div>
+        </section>` : ''}
+        <section class="panel studio-panel">
+          <h2>Emojis and sounds</h2>
+          ${d.emoji.length ? `<div class="toggles">${d.emoji.map(e => `<label class="switch"><input type="checkbox" data-emoji="${esc(e.word)}"
+            ${emojiOff.has(e.word) ? '' : 'checked'}><span class="track"></span><span>${esc(e.char)} on “${esc(e.word)}”</span></label>`).join('')}</div>` : ''}
+          ${d.moods.length ? `<div class="toggles">${d.moods.map(m => `<label class="switch"><input type="checkbox" data-mood="${m.t}"
+            ${moodOff.has(m.t) ? '' : 'checked'}><span class="track"></span><span>${esc(m.mood)} sound${m.clip_t != null ? ` at ${m.clip_t.toFixed(1)} s` : ''}</span></label>`).join('')}</div>` : ''}
+          <div class="toggles"><label class="switch"><input type="checkbox" id="st-whoosh" ${whoosh ? 'checked' : ''}>
+            <span class="track"></span><span>Whooshes on the zooms</span></label></div>
+        </section>
+      </div>
+    </div>`;
+  $('#st-go').onclick = () => studioRun(false);
+  if ($('#st-undo')) $('#st-undo').onclick = async () => {
+    if (await confirmDialog({title: 'Undo the last change?', body: 'The clip goes back to how it was before it, and is made again.', ok: 'Undo'}))
+      studioRun(true);
+  };
+  $$('[data-edge]').forEach(b => b.onclick = () => {
+    const t = +b.dataset.t, k = b.dataset.edge;
+    ST.ch[k] = Math.abs(t - d[k]) < 0.05 ? null : t;
+    studioDraw();
+  });
+  $$('[data-reset]').forEach(b => b.onclick = () => { ST.ch[b.dataset.reset] = null; studioDraw(); });
+  $$('[data-word]').forEach(b => b.onclick = () => studioWord(+b.dataset.word, b.dataset.text));
+  $$('[data-show]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.show;
+    if (c.words[i]?.show) delete c.words[i]; else c.words[i] = {show: true};
+    studioDraw();
+  });
+  $$('[data-framing]').forEach(b => b.onclick = () => { ST.ch.framing = b.dataset.framing === d.framing ? null : b.dataset.framing; studioDraw(); });
+  $$('[data-emoji]').forEach(i => i.onchange = () => {
+    const off = new Set(emojiOff);
+    if (i.checked) off.delete(i.dataset.emoji); else off.add(i.dataset.emoji);
+    ST.ch.emoji = off; studioDraw();
+  });
+  $$('[data-mood]').forEach(i => i.onchange = () => {
+    const off = new Set(moodOff), t = +i.dataset.mood;
+    if (i.checked) off.delete(t); else off.add(t);
+    ST.ch.moods = off; studioDraw();
+  });
+  $('#st-whoosh').onchange = e => { ST.ch.whooshes = e.target.checked === d.whooshes ? null : e.target.checked; studioDraw(); };
+}
+
+function studioWord(i, text) {
+  const cur = ST.ch.words[i];
+  dialog(`<div class="modal-body"><h2 id="modal-title">Fix a caption word</h2>
+      <label class="field"><span class="field-label">The right word (now: “${esc(text)}”)</span>
+      <input id="st-word" class="input" value="${esc(cur?.text ?? text)}" autocomplete="off" spellcheck="false" autofocus></label>
+      <label class="switch"><input type="checkbox" id="st-hide" ${cur?.hide ? 'checked' : ''}><span class="track"></span>
+        <span>No caption for this word (the sound stays)</span></label></div>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancel</button>
+      <button type="submit" class="btn btn-primary">Use it</button></div>`,
+  () => {
+    const t = $('#st-word').value.trim(), hide = $('#st-hide').checked;
+    if (hide) ST.ch.words[i] = {hide: true};
+    else if (!t || t === text) delete ST.ch.words[i];
+    else ST.ch.words[i] = {text: t};
+    studioDraw();
+  });
+  setTimeout(() => $('#st-word')?.select(), 50);
+}
+
+async function studioRun(undo) {
+  const d = ST.info;
+  try {
+    const r = undo ? await api(`/studio/clip/${d.clip_id}/undo`, 'POST', {})
+                   : await api(`/studio/clip/${d.clip_id}/apply`, 'POST', {changes: stChanges()});
+    studioFollow(r.job);
+  } catch (e) { toast(e.message, 'bad'); }
+}
+
+const ST_STEPS = ['saved', 'cut', 'edit', 'check', 'landscape copy'];
+function studioFollow(jid) {
+  const box = $('#st-job');
+  if ($('#st-go')) $('#st-go').disabled = true;
+  clearInterval(timer);
+  const tick = async () => {
+    let j;
+    try { j = await api('/studio/job/' + jid); } catch (e) { clearInterval(timer); return toast(e.message, 'bad'); }
+    if (!location.hash.startsWith('#/studio/')) return clearInterval(timer);
+    const done = j.steps.map(s => s.split(' ')[0] === 'saved' || s.startsWith('put') ? 'saved' : s);
+    box.innerHTML = `<div class="panel studio-job ${j.state}">
+      <h2>${j.state === 'running' ? `${icon('loader-circle', 18, 'spin')} Making clip #${ST.info.no} again… <span class="num faint">${j.seconds} s</span>`
+        : j.state === 'done' ? `${icon('circle-check', 18)} Done in ${j.seconds} s` : `${icon('circle-x', 18)} It didn't work`}</h2>
+      <ol class="steps">${ST_STEPS.filter(s => s !== 'landscape copy' || done.includes(s)).map(s => {
+        const k = done.indexOf(s), cur = j.state === 'running' && k === done.length - 1;
+        return `<li class="${k >= 0 ? (cur ? 'now' : 'ok') : ''}">${k >= 0 && !cur ? icon('check', 14) : ''}${{saved: 'Changes saved', cut: 'Cut', edit: 'Edit (captions, sounds)', check: 'Quality check', 'landscape copy': 'Landscape copy'}[s]}</li>`;
+      }).join('')}</ol>
+      ${j.state === 'failed' ? `<pre class="studio-log">${esc(j.lines.join('\n'))}</pre>` : ''}</div>`;
+    if (j.state !== 'running') {
+      clearInterval(timer);
+      if (j.state === 'done') {
+        toast(`Clip #${ST.info.no} is made again.`, 'ok');
+        const info = await api('/studio/clip/' + ST.info.clip_id);
+        ST = {info, ch: {words: {}}};
+        studioDraw();
+        $('#st-job').innerHTML = box.innerHTML;
+      } else if ($('#st-go')) $('#st-go').disabled = false;
+    }
+  };
+  tick();
+  timer = setInterval(tick, 1500);
+}

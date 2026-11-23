@@ -23,6 +23,9 @@ PostKaro on Windows and use them yourself.</p>
   channel, account or Page, pick which one gets each post.
 - **It tells you what happened.** Every post ends as a link to the live post, or as a plain-words
   error with a **Retry** button. A desktop notification tells you either way.
+- **Fix a clip by clicking.** The **Studio** (with ClipKaro v2.10 or newer) moves a clip's start or end,
+  fixes a caption word, changes the framing, or switches an emoji or a sound off, and makes only that clip
+  again. No commands, no Claude.
 - **It warns, it never blocks.** It warns before a login runs out, and when a clip comes from someone
   else's video (copyright). You decide.
 - **Everything stays on your laptop.** There's no PostKaro server and no outside posting service. Your
@@ -148,6 +151,21 @@ Instagram, it also counts the posts you already scheduled from other videos on t
   image**. YouTube and Facebook take either. Instagram takes only a frame from the video.
 - **Don't want a clip?** Press the bin icon to remove it. Removed clips wait under **Removed clips** at
   the bottom of the page. Press **Restore** to bring one back.
+
+## Fix a clip: the Studio
+
+Press **Fix** at the top of a clip (or open the **Studio** tab and pick a clip). It works for videos that came
+from a ClipKaro project folder (ClipKaro v2.10 or newer): PostKaro asks ClipKaro to make the clip again.
+
+- **Start and end:** click the word the clip should start on, and the last word it should keep. Grey words are
+  outside the clip now.
+- **Captions:** click a word, type the right one (or switch its caption off). The sound never changes.
+- **Framing** (podcasts and interviews): automatic, the left or right person, both people, or the whole picture.
+- **Emojis and sounds:** switch an emoji, a sound effect or the whooshes off, or back on.
+
+Press **Make the clip again**: only that clip is cut and edited again (about a minute; the page shows each
+step). **Undo last change** puts the clip back. A post already uploaded but not live yet keeps the old copy, so
+cancel it first (Queue); a live post stays as it is.
 
 ## The Queue: what the words mean
 
