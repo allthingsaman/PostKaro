@@ -221,6 +221,10 @@ if '--apply' in args or '--undo' in args:
     ok = 'bad' not in changes
     print('RESULT ' + json.dumps({'ok': ok, 'clip': int(args[args.index('--clip') + 1])}), flush=True)
     sys.exit(0 if ok else 1)
+if '--find' in args or '--lines' in args:
+    q = args[args.index('--find') + 1] if '--find' in args else 'between ' + ' '.join(args[args.index('--lines') + 1:][:2])
+    print(json.dumps({'lines': [{'s': 30.0, 'e': 31.0, 'words': [{'i': 4, 'w': q, 's': 30.0, 'e': 31.0}]}]}))
+    sys.exit(0)
 print(json.dumps({'clip': int(args[args.index('--clip') + 1]), 'start': 10.0, 'end': 15.0, 'edges': {'start': [], 'end': []},
                   'captions': [], 'hidden': [], 'framing': 'auto', 'framings': [], 'emoji': [], 'moods': [], 'whooshes': True}))
 """
@@ -268,6 +272,12 @@ class TestStudio(Base):
         bad = self.wait(studio.start(c['id'], {'framing': 'bad'}))
         self.assertEqual(bad['state'], 'failed')
         self.assertTrue(any('working on' in ln for ln in bad['lines']))
+
+    def test_lines_for_add_a_moment(self):
+        root, bid = self.clipkaro()
+        c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))
+        self.assertEqual(studio.lines(c['id'], text='gonna try')['lines'][0]['words'][0]['w'], 'gonna try')
+        self.assertEqual(studio.lines(c['id'], 20, 140)['lines'][0]['words'][0]['w'], 'between 20.0 140.0')
 
     def test_an_uploaded_post_blocks_the_change(self):
         root, bid = self.clipkaro()

@@ -1094,6 +1094,10 @@ function fmtClock(sec) {                                 // 5437.03 -> "1:30:37"
   return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + ':' + String(s).padStart(2, '0');
 }
 
+const EMOJI_PICK = ['😂', '🤣', '😱', '🤯', '💀', '🔥', '💥', '😭', '👀', '😎', '🤡', '💸', '🏆', '🙏', '❤️', '🤔'];
+
+function newChanges() { return {words: {}, cuts: [], adds: [], emojiAdd: [], sfxAdd: []}; }
+
 function stChanges() {                                   // the pending changes as ClipKaro takes them
   const c = ST.ch, out = {};
   if (c.start != null) out.start = c.start;
@@ -1104,21 +1108,33 @@ function stChanges() {                                   // the pending changes 
   if (c.emoji) out.emoji_off = [...c.emoji];
   if (c.moods) out.moods_off = [...c.moods];
   if (c.whooshes != null) out.whooshes = c.whooshes;
+  if (c.cuts.length) out.cut = c.cuts.map(x => [x.a, x.b]);
+  if (c.adds.length) out.add = c.adds.map(x => [x.a, x.b]);
+  if (c.emojiAdd.length) out.emoji_add = c.emojiAdd.map(x => [x.word, x.char, x.at]);
+  if (c.sfxAdd.length) out.sfx_add = c.sfxAdd.map(x => [x.at, x.mood]);
   return out;
 }
 
 function stCount() {
   const c = stChanges();
   return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null)
-    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0);
+    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
+    + (c.emoji_add || []).length + (c.sfx_add || []).length;
 }
 
 async function studioClip(cid) {
   $('#main').innerHTML = `<p class="muted">${icon('loader-circle', 16, 'spin')} Reading the clip from ClipKaro…</p>`;
   const info = await api('/studio/clip/' + cid);
-  ST = {info, ch: {words: {}}};
+  ST = {info, ch: newChanges(), sel: null, mom: {lines: [], label: '', first: null, last: null}};
   studioDraw();
   if (info.job) studioFollow(info.job);
+}
+
+function allWords() { return ST.info.pieces_words.flatMap(p => p.lines.flatMap(l => l.words)); }
+function cutOf(w) { return ST.ch.cuts.find(x => w.s >= x.a - 0.01 && w.e <= x.b + 0.01); }
+function quote(ws) {                                     // "first words … last words" of a stretch
+  const t = ws.map(w => w.text || w.w);
+  return t.length <= 6 ? t.join(' ') : `${t.slice(0, 3).join(' ')} … ${t.slice(-2).join(' ')}`;
 }
 
 function studioDraw() {
@@ -1133,18 +1149,29 @@ function studioDraw() {
     return `<button type="button" class="word ${inside ? 'in' : 'out'} ${here ? 'here' : ''}" data-edge="${kind}"
       data-t="${kind === 'start' ? w.s : w.e}" title="${kind === 'start' ? 'Start here' : 'End after this word'} (${fmtClock(kind === 'start' ? w.s : w.e)})">${esc(w.w)}</button>`;
   }).join(' ');
-  const wordBtn = w => {
-    const fix = c.words[w.i];
-    const shown = fix ? (fix.hide ? `<s>${esc(w.text)}</s>` : `<s>${esc(w.text)}</s> ${esc(fix.text)}`) : esc(w.text);
-    return w.i == null ? `<span class="word fixed-off">${esc(w.text)}</span>`
-      : `<button type="button" class="word cap ${fix ? 'changed' : ''}" data-word="${w.i}" data-text="${esc(w.text)}"
-          title="Fix or hide this word">${shown}</button>`;
+  const chip = w => {
+    const fix = c.words[w.i], cut = cutOf(w), sel = ST.sel && ST.sel.i === w.i;
+    const em = c.emojiAdd.find(x => Math.abs(x.at - w.s) < 0.02), snd = c.sfxAdd.find(x => Math.abs(x.at - w.s) < 0.02);
+    const shown = w.text || w.w;
+    const label = fix ? (fix.hide ? `<s>${esc(shown)}</s>` : fix.show ? esc(w.w) : `<s>${esc(shown)}</s> ${esc(fix.text)}`) : esc(shown);
+    const cls = ['word', 'cap', w.hidden && !fix?.show ? 'out' : '', fix ? 'changed' : '', cut ? 'cutout' : '', sel ? 'here' : ''].join(' ');
+    return `<button type="button" class="${cls}" data-w="${w.i}" title="${w.hidden ? 'No caption now. ' : ''}Click for: fix, emoji, sound, cut out">${label}${em ? ` <span class="badge-em">${esc(em.char)}</span>` : ''}${snd ? ` <span class="badge-snd">♪ ${esc(snd.mood)}</span>` : ''}</button>`;
   };
   const emojiOff = c.emoji ?? new Set(d.emoji.filter(e => !e.on).map(e => e.word));
   const moodOff = c.moods ?? new Set(d.moods.filter(m => !m.on).map(m => m.t));
   const whoosh = c.whooshes ?? d.whooshes;
   const FR = {auto: 'Automatic', left: 'Left person', right: 'Right person', center: 'Centre', split: 'Both people', full: 'Whole picture'};
   const n = stCount();
+  const mom = ST.mom;
+  const inClip = w => d.ranges.some(([a, b]) => w.s >= a - 0.05 && w.s < b);
+  const momChip = (w, k) => {
+    const lo = mom.first && mom.last ? Math.min(mom.first.k, mom.last.k) : mom.first?.k, hi = mom.first && mom.last ? Math.max(mom.first.k, mom.last.k) : mom.first?.k;
+    const picked = lo != null && k >= lo && k <= hi;
+    return `<button type="button" class="word ${inClip(w) ? 'incl' : ''} ${picked ? 'here' : ''}" data-mw="${k}"
+      title="${inClip(w) ? 'Already in the clip' : 'Click the first and the last word of the moment'}">${esc(w.w)}</button>`;
+  };
+  let mk = 0;
+  const momFlat = mom.lines.flatMap(l => l.words);
   $('#main').innerHTML = `
     <div class="sticky-head">
       <a class="back" href="#/post/${d.batch_id}">${icon('arrow-left', 14)}${esc(d.video_title)}</a>
@@ -1178,15 +1205,34 @@ function studioDraw() {
           ${c.end != null ? `<p class="studio-change">${icon('check', 14)}Ends ${c.end > d.end ? 'later' : 'earlier'} by ${Math.abs(c.end - d.end).toFixed(1)} s
             <button type="button" class="btn-link" data-reset="end">Keep the old end</button></p>` : ''}
         </section>
+        <section class="panel studio-panel" id="st-words">
+          <h2>Words</h2>
+          <p class="hint">Every word of the clip. Click one to fix it, put an emoji or a sound on it, or cut a part out.
+            Faded words have no caption. The sound never changes.</p>
+          ${ST.sel ? `<div class="notice warn studio-sel">${icon('info')}<span>Cutting out from “${esc(ST.sel.text || ST.sel.w)}”:
+            now click the <b>last</b> word to cut out.</span><button type="button" class="btn btn-sm" id="sel-cancel">Cancel</button></div>` : ''}
+          ${d.pieces_words.map((p, k) => `${d.pieces_words.length > 1 ? `<div class="piece-head">Piece ${k + 1} <span class="faint num">${fmtClock(p.a)}</span></div>` : ''}
+            <div class="caps">${p.lines.map(l => `<div class="cap-row"><span class="num faint">${l.t != null ? l.t.toFixed(1) : ''}</span>
+              <span class="words">${l.words.map(chip).join(' ')}</span></div>`).join('')}</div>`).join('')}
+          ${c.cuts.length ? `<ul class="studio-list">${c.cuts.map((x, k) => `<li>${icon('x', 14)}Cut out: “${esc(x.label)}” <span class="num faint">${(x.b - x.a).toFixed(1)} s</span>
+            <button type="button" class="btn-link" data-uncut="${k}">Keep it</button></li>`).join('')}</ul>` : ''}
+        </section>
         <section class="panel studio-panel">
-          <h2>Captions</h2>
-          <p class="hint">Click a word to fix or hide it. The sound never changes.</p>
-          <div class="caps">${d.captions.map(g => `<div class="cap-row"><span class="num faint">${g.t.toFixed(1)}</span>
-            <span class="words">${g.words.map(wordBtn).join(' ')}</span></div>`).join('') || '<p class="muted">No captions in this clip.</p>'}</div>
-          ${d.hidden.length ? `<details class="disclose"><summary>${icon('chevron-right', 14)}Words without a caption (${d.hidden.length})</summary>
-            <p class="hint">Unclear speech or a game character. Click one to show it.</p>
-            <div class="words">${d.hidden.map(w => `<button type="button" class="word ${c.words[w.i]?.show ? 'changed' : 'out'}" data-show="${w.i}"
-              title="Show a caption for it">${esc(w.w)}</button>`).join(' ')}</div></details>` : ''}
+          <h2>Add a moment</h2>
+          <p class="hint">Find words said anywhere in the video, or look just before or after the clip. Click the first and the
+            last word of the moment, then <b>Add</b>. It plays in its place in time (before, between or after the clip's pieces).</p>
+          <form class="studio-find" id="mom-find"><input id="mom-q" class="input" placeholder="Words said in the video" autocomplete="off"
+            spellcheck="false" value="${esc(mom.q || '')}"><button class="btn">${icon('scan-eye', 16)}Find</button></form>
+          <div class="studio-find-more"><button type="button" class="btn btn-sm" data-mom="before">The 2 minutes before the clip</button>
+            <button type="button" class="btn btn-sm" data-mom="after">The 2 minutes after the clip</button></div>
+          ${mom.label ? `<p class="hint">${esc(mom.label)}</p>` : ''}
+          ${mom.lines.length ? `<div class="caps studio-results">${mom.lines.map(l => `<div class="cap-row"><span class="num faint">${fmtClock(l.s)}</span>
+            <span class="words">${l.words.map(w => momChip(w, mk++)).join(' ')}</span></div>`).join('')}</div>` : ''}
+          ${mom.first ? `<div class="studio-change">${icon('check', 14)}“${esc(quote(momFlat.slice(Math.min(mom.first.k, (mom.last || mom.first).k), Math.max(mom.first.k, (mom.last || mom.first).k) + 1)))}”
+            <button type="button" class="btn btn-sm btn-primary" id="mom-add" ${mom.last ? '' : 'disabled'}>${icon('plus', 14)}Add this moment</button>
+            <button type="button" class="btn-link" id="mom-clear">Clear</button></div>` : ''}
+          ${c.adds.length ? `<ul class="studio-list">${c.adds.map((x, k) => `<li>${icon('plus', 14)}Added: “${esc(x.label)}” <span class="num faint">${fmtClock(x.a)}, ${(x.b - x.a).toFixed(1)} s</span>
+            <button type="button" class="btn-link" data-unadd="${k}">Remove</button></li>`).join('')}</ul>` : ''}
         </section>
         ${d.framings.length ? `<section class="panel studio-panel">
           <h2>Framing</h2>
@@ -1196,10 +1242,14 @@ function studioDraw() {
         </section>` : ''}
         <section class="panel studio-panel">
           <h2>Emojis and sounds</h2>
+          <p class="hint">Add your own on a word: click it under Words. At most 3 emojis show in a clip.</p>
           ${d.emoji.length ? `<div class="toggles">${d.emoji.map(e => `<label class="switch"><input type="checkbox" data-emoji="${esc(e.word)}"
             ${emojiOff.has(e.word) ? '' : 'checked'}><span class="track"></span><span>${esc(e.char)} on “${esc(e.word)}”</span></label>`).join('')}</div>` : ''}
           ${d.moods.length ? `<div class="toggles">${d.moods.map(m => `<label class="switch"><input type="checkbox" data-mood="${m.t}"
             ${moodOff.has(m.t) ? '' : 'checked'}><span class="track"></span><span>${esc(m.mood)} sound${m.clip_t != null ? ` at ${m.clip_t.toFixed(1)} s` : ''}</span></label>`).join('')}</div>` : ''}
+          ${c.emojiAdd.length || c.sfxAdd.length ? `<ul class="studio-list">
+            ${c.emojiAdd.map((x, k) => `<li>${icon('plus', 14)}${esc(x.char)} on “${esc(x.word)}”<button type="button" class="btn-link" data-unemoji="${k}">Remove</button></li>`).join('')}
+            ${c.sfxAdd.map((x, k) => `<li>${icon('plus', 14)}${esc(x.mood)} sound on “${esc(x.word)}”<button type="button" class="btn-link" data-unsfx="${k}">Remove</button></li>`).join('')}</ul>` : ''}
           <div class="toggles"><label class="switch"><input type="checkbox" id="st-whoosh" ${whoosh ? 'checked' : ''}>
             <span class="track"></span><span>Whooshes on the zooms</span></label></div>
         </section>
@@ -1216,12 +1266,23 @@ function studioDraw() {
     studioDraw();
   });
   $$('[data-reset]').forEach(b => b.onclick = () => { ST.ch[b.dataset.reset] = null; studioDraw(); });
-  $$('[data-word]').forEach(b => b.onclick = () => studioWord(+b.dataset.word, b.dataset.text));
-  $$('[data-show]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.show;
-    if (c.words[i]?.show) delete c.words[i]; else c.words[i] = {show: true};
-    studioDraw();
+  const byI = Object.fromEntries(allWords().map(w => [w.i, w]));
+  $$('[data-w]').forEach(b => b.onclick = () => {
+    const w = byI[b.dataset.w];
+    if (ST.sel) {                                         // the second click of "cut out from here"
+      const ws = allWords(), i0 = ws.indexOf(ST.sel), i1 = ws.indexOf(w), lo = Math.min(i0, i1), hi = Math.max(i0, i1);
+      const span = ws.slice(lo, hi + 1);
+      c.cuts.push({a: span[0].s, b: span[span.length - 1].e, label: quote(span)});
+      ST.sel = null;
+      return studioDraw();
+    }
+    studioWord(w);
   });
+  if ($('#sel-cancel')) $('#sel-cancel').onclick = () => { ST.sel = null; studioDraw(); };
+  $$('[data-uncut]').forEach(b => b.onclick = () => { c.cuts.splice(+b.dataset.uncut, 1); studioDraw(); });
+  $$('[data-unadd]').forEach(b => b.onclick = () => { c.adds.splice(+b.dataset.unadd, 1); studioDraw(); });
+  $$('[data-unemoji]').forEach(b => b.onclick = () => { c.emojiAdd.splice(+b.dataset.unemoji, 1); studioDraw(); });
+  $$('[data-unsfx]').forEach(b => b.onclick = () => { c.sfxAdd.splice(+b.dataset.unsfx, 1); studioDraw(); });
   $$('[data-framing]').forEach(b => b.onclick = () => { ST.ch.framing = b.dataset.framing === d.framing ? null : b.dataset.framing; studioDraw(); });
   $$('[data-emoji]').forEach(i => i.onchange = () => {
     const off = new Set(emojiOff);
@@ -1234,24 +1295,80 @@ function studioDraw() {
     ST.ch.moods = off; studioDraw();
   });
   $('#st-whoosh').onchange = e => { ST.ch.whooshes = e.target.checked === d.whooshes ? null : e.target.checked; studioDraw(); };
-}
-
-function studioWord(i, text) {
-  const cur = ST.ch.words[i];
-  dialog(`<div class="modal-body"><h2 id="modal-title">Fix a caption word</h2>
-      <label class="field"><span class="field-label">The right word (now: “${esc(text)}”)</span>
-      <input id="st-word" class="input" value="${esc(cur?.text ?? text)}" autocomplete="off" spellcheck="false" autofocus></label>
-      <label class="switch"><input type="checkbox" id="st-hide" ${cur?.hide ? 'checked' : ''}><span class="track"></span>
-        <span>No caption for this word (the sound stays)</span></label></div>
-    <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancel</button>
-      <button type="submit" class="btn btn-primary">Use it</button></div>`,
-  () => {
-    const t = $('#st-word').value.trim(), hide = $('#st-hide').checked;
-    if (hide) ST.ch.words[i] = {hide: true};
-    else if (!t || t === text) delete ST.ch.words[i];
-    else ST.ch.words[i] = {text: t};
+  // Add a moment
+  $('#mom-find').onsubmit = async e => {
+    e.preventDefault();
+    const q = $('#mom-q').value.trim();
+    if (!q) return $('#mom-q').focus();
+    await momentLoad(`?q=${encodeURIComponent(q)}`, q, l => l.length ? `${l.length} line${l.length === 1 ? '' : 's'} say “${q}”${l.length >= 25 ? ' (the first 25)' : ''}.` : `Nothing says “${q}”. Try fewer words.`);
+  };
+  $$('[data-mom]').forEach(b => b.onclick = () => {
+    const before = b.dataset.mom === 'before', a = before ? Math.max(0, d.start - 120) : d.end, z = before ? d.start : d.end + 120;
+    momentLoad(`?from=${a}&to=${z}`, '', () => before ? 'The 2 minutes before the clip:' : 'The 2 minutes after the clip:');
+  });
+  $$('[data-mw]').forEach(b => b.onclick = () => {
+    const k = +b.dataset.mw;
+    if (!mom.first || mom.last) { mom.first = {k}; mom.last = null; } else mom.last = {k};
     studioDraw();
   });
+  if ($('#mom-clear')) $('#mom-clear').onclick = () => { mom.first = mom.last = null; studioDraw(); };
+  if ($('#mom-add')) $('#mom-add').onclick = () => {
+    const lo = Math.min(mom.first.k, mom.last.k), hi = Math.max(mom.first.k, mom.last.k), span = momFlat.slice(lo, hi + 1);
+    const a = span[0].s, b = span[span.length - 1].e;
+    if (b - a < 1) return toast('A moment must be at least 1 second long: pick a few more words.', 'bad');
+    c.adds.push({a, b, label: quote(span)});
+    mom.first = mom.last = null;
+    studioDraw();
+  };
+}
+
+async function momentLoad(query, q, say) {
+  try {
+    const r = await api(`/studio/clip/${ST.info.clip_id}/lines${query}`);
+    ST.mom = {lines: r.lines, label: say(r.lines), first: null, last: null, q};
+    studioDraw();
+    $('#mom-q')?.closest('section')?.scrollIntoView({block: 'start'});
+  } catch (e) { toast(e.message, 'bad'); }
+}
+
+function studioWord(w) {                                 // one word: fix it, emoji, sound, or cut out from here
+  const c = ST.ch, cur = c.words[w.i], shown = w.text || w.w, moods = ST.info.moods_available;
+  dialog(`<div class="modal-body studio-menu"><h2 id="modal-title">“${esc(shown)}”</h2>
+      <section><h3>Its caption</h3>
+        <div class="studio-fix"><input id="st-word" class="input" value="${esc(cur?.text ?? shown)}" autocomplete="off" spellcheck="false" autofocus>
+          <button type="submit" class="btn btn-primary">Use it</button></div>
+        ${w.hidden ? `<label class="switch"><input type="checkbox" id="st-show" ${cur?.show ? 'checked' : ''}><span class="track"></span>
+          <span>Show a caption for it (now it has none)</span></label>`
+        : `<label class="switch"><input type="checkbox" id="st-hide" ${cur?.hide ? 'checked' : ''}><span class="track"></span>
+          <span>No caption for this word (the sound stays)</span></label>`}</section>
+      <section><h3>An emoji on it</h3><div class="emoji-pick">${EMOJI_PICK.map(e => `<button type="button" class="btn btn-sm" data-em="${e}">${e}</button>`).join('')}
+        <input id="st-em" class="input input-sm" placeholder="or any emoji" maxlength="8" autocomplete="off"></div></section>
+      ${moods.length ? `<section><h3>A sound on it</h3><div class="emoji-pick">${moods.map(m => `<button type="button" class="btn btn-sm" data-snd="${esc(m.mood)}">${esc(m.mood)}</button>`).join('')}</div></section>` : ''}
+      <section><h3>Cut a part out</h3><button type="button" class="btn" id="st-cutfrom">${icon('x', 15)}Cut out from here…</button>
+        <span class="hint">then click the last word to cut out</span></section></div>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Close</button></div>`,
+  () => {
+    const t = $('#st-word').value.trim(), hide = $('#st-hide')?.checked, show = $('#st-show')?.checked;
+    if (hide) c.words[w.i] = {hide: true};
+    else if (show) c.words[w.i] = {show: true};
+    else if (!t || t === shown) delete c.words[w.i];
+    else c.words[w.i] = {text: t};
+    studioDraw();
+  });
+  const close = () => $('#modal').close();
+  const addEmoji = ch => {
+    c.emojiAdd = c.emojiAdd.filter(x => x.word !== w.w);
+    c.emojiAdd.push({word: w.w, char: ch, at: w.s});
+    close(); studioDraw();
+  };
+  $$('[data-em]', $('#modal')).forEach(b => b.onclick = () => addEmoji(b.dataset.em));
+  $('#st-em').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { e.preventDefault(); addEmoji(e.target.value.trim()); } };
+  $$('[data-snd]', $('#modal')).forEach(b => b.onclick = () => {
+    c.sfxAdd = c.sfxAdd.filter(x => Math.abs(x.at - w.s) > 0.02);
+    c.sfxAdd.push({at: w.s, mood: b.dataset.snd, word: shown});
+    close(); studioDraw();
+  });
+  $('#st-cutfrom').onclick = () => { ST.sel = w; close(); studioDraw(); $('#st-words')?.scrollIntoView({block: 'start'}); };
   setTimeout(() => $('#st-word')?.select(), 50);
 }
 
@@ -1287,7 +1404,7 @@ function studioFollow(jid) {
       if (j.state === 'done') {
         toast(`Clip #${ST.info.no} is made again.`, 'ok');
         const info = await api('/studio/clip/' + ST.info.clip_id);
-        ST = {info, ch: {words: {}}};
+        ST = {info, ch: newChanges(), sel: null, mom: {lines: [], label: '', first: null, last: null}};
         studioDraw();
         $('#st-job').innerHTML = box.innerHTML;
       } else if ($('#st-go')) $('#st-go').disabled = false;

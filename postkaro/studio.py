@@ -81,6 +81,17 @@ def info(cid):
     return out
 
 
+def lines(cid, start=None, end=None, text=None):
+    """Transcript lines for "Add a moment" (0.9.1): between two seconds, or the ones that say `text`."""
+    c, b, where = clip_and_batch(cid)
+    extra = ['--find', text] if text else ['--lines', str(float(start)), str(float(end))]
+    r = subprocess.run(command(where, c['no'], *extra), cwd=where[0], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace', timeout=INFO_TIMEOUT)
+    if r.returncode != 0:
+        raise StudioError('ClipKaro could not read the transcript: ' + (r.stdout + r.stderr).strip()[-200:])
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
 def post_states(cid):
     return [{'platform': p['platform'], 'state': p['state'], 'url': p['url']}
             for p in db.rows('SELECT platform, state, url FROM posts WHERE clip_id=?', (cid,))]

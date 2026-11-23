@@ -132,7 +132,8 @@ can be fixed on the Studio page. PostKaro does no video work: `GET /api/studio/c
 `python <ClipKaro>/run.py studio <project> --clip N` (JSON: start/end and the words around them, the captions,
 framing, emojis, sounds); `POST .../apply {changes}` and `.../undo` start a job in a thread that runs
 `studio --apply -` (changes on stdin) or `--undo` and reads its `STEP` / `RESULT` lines; `GET /api/studio/job/{id}`
-is what the page polls. One job per clip at a time (ClipKaro also locks the video). A change is refused while
+is what the page polls; `GET /api/studio/clip/{id}/lines?from=&to=` or `?q=` gives transcript lines for "Add a
+moment" (0.9.1; `studio --lines` / `--find`, at most 15 minutes at a time). One job per clip at a time (ClipKaro also locks the video). A change is refused while
 a post of the clip is uploading, processing, waiting or publishing (the platform has the old copy: cancel
 first); live posts are only mentioned. After a job: the clip's length and size are read again and a "frame"
 thumbnail is made again from the new video; the clip's media and still URLs carry the file's time (`?v=`), so

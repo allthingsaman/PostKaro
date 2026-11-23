@@ -695,3 +695,29 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
   .studio-video { position: static; max-width: 260px; }
   .studio-panel { padding: var(--space-md); }
 }
+
+/* ---------- Studio 0.9.1: cut out, add a moment, your own emoji and sound ---------- */
+.word.cutout { text-decoration: line-through; color: var(--color-muted); background: transparent; border-style: dashed; }
+.word.incl { background: var(--color-paper-3); color: var(--color-muted); }
+.word .badge-em { font-size: 1.05em; }
+.word .badge-snd { font-size: var(--text-xs); font-weight: 600; color: var(--color-accent); }
+.word.changed .badge-snd, .word.here .badge-snd { color: var(--color-accent-ink); }
+.piece-head { font: 600 var(--text-xs)/1 var(--font-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-muted);
+  margin-top: var(--space-xs); }
+.studio-sel { align-items: center; }
+.studio-sel span { flex: 1; }
+.studio-list { list-style: none; margin: 0; padding: var(--space-xs) 0 0; border-top: var(--rule-hair) solid var(--color-rule);
+  display: grid; gap: var(--space-2xs); font-size: var(--text-sm); }
+.studio-list li { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+.studio-find { display: flex; gap: var(--space-xs); }
+.studio-find .input { flex: 1; min-width: 0; }
+.studio-find-more { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.studio-results { max-height: 360px; overflow: auto; padding-right: var(--space-xs); }
+.studio-menu { display: grid; gap: var(--space-md); }
+.studio-menu section { display: grid; gap: var(--space-xs); }
+.studio-menu h3 { font: 600 var(--text-sm)/1.2 var(--font-body); margin: 0; }
+.studio-fix { display: flex; gap: var(--space-xs); }
+.studio-fix .input { flex: 1; min-width: 0; }
+.emoji-pick { display: flex; flex-wrap: wrap; gap: var(--space-2xs); align-items: center; }
+.emoji-pick .btn { min-width: 40px; font-size: 1.05rem; }
+.emoji-pick .input-sm { width: 9rem; min-height: var(--ctl-h-sm); }

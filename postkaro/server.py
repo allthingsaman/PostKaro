@@ -111,6 +111,19 @@ def studio_clip(request, body):
     return studio.info(int(request.path_params['id']))
 
 
+def studio_lines(request, body):
+    q = request.query_params
+    if q.get('q'):
+        return studio.lines(int(request.path_params['id']), text=q['q'][:200])
+    try:
+        a, b = float(q.get('from', '')), float(q.get('to', ''))
+    except ValueError:
+        raise ApiError('Give from and to (seconds), or q (words to find).')
+    if not 0 <= b - a <= 900:
+        raise ApiError('At most 15 minutes of transcript at a time.')
+    return studio.lines(int(request.path_params['id']), a, b)
+
+
 def studio_apply(request, body):
     changes = body.get('changes')
     if not isinstance(changes, dict) or not changes:
@@ -736,6 +749,7 @@ def routes():
         R('/api/clip/{id:int}/restore', api(remove_clip), methods=['POST']),
         R('/api/queue', api(queue)), R('/api/posted', api(posted)),
         R('/api/studio', api(studio_list)), R('/api/studio/clip/{id:int}', api(studio_clip)),
+        R('/api/studio/clip/{id:int}/lines', api(studio_lines)),
         R('/api/studio/clip/{id:int}/apply', api(studio_apply), methods=['POST']),
         R('/api/studio/clip/{id:int}/undo', api(studio_undo), methods=['POST']),
         R('/api/studio/job/{jid}', api(studio_job)),

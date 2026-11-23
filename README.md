@@ -24,8 +24,8 @@ PostKaro on Windows and use them yourself.</p>
 - **It tells you what happened.** Every post ends as a link to the live post, or as a plain-words
   error with a **Retry** button. A desktop notification tells you either way.
 - **Fix a clip by clicking.** The **Studio** (with ClipKaro v2.10 or newer) moves a clip's start or end,
-  fixes a caption word, changes the framing, or switches an emoji or a sound off, and makes only that clip
-  again. No commands, no Claude.
+  cuts a part out, adds a moment, fixes a caption word, changes the framing, adds or switches off emojis and
+  sounds, and makes only that clip again. No commands, no Claude.
 - **It warns, it never blocks.** It warns before a login runs out, and when a clip comes from someone
   else's video (copyright). You decide.
 - **Everything stays on your laptop.** There's no PostKaro server and no outside posting service. Your
@@ -162,6 +162,10 @@ from a ClipKaro project folder (ClipKaro v2.10 or newer): PostKaro asks ClipKaro
 - **Captions:** click a word, type the right one (or switch its caption off). The sound never changes.
 - **Framing** (podcasts and interviews): automatic, the left or right person, both people, or the whole picture.
 - **Emojis and sounds:** switch an emoji, a sound effect or the whooshes off, or back on.
+- **Your own cuts** (0.9.1, ClipKaro v2.10.1): under **Words**, click a word for its menu: fix it, put your own emoji
+  or a sound on it, or **Cut out from here** and then click the last word to cut out. **Add a moment** finds words
+  said anywhere in the video (or shows the 2 minutes before or after the clip): click the first and last word,
+  then **Add**; it plays in its place in time.
 
 Press **Make the clip again**: only that clip is cut and edited again (about a minute; the page shows each
 step). **Undo last change** puts the clip back. A post already uploaded but not live yet keeps the old copy, so
