@@ -1125,6 +1125,7 @@ function stChanges() {                                   // the pending changes 
   if (c.emoji) out.emoji_off = [...c.emoji];
   if (c.moods) out.moods_off = [...c.moods];
   if (c.whooshes != null) out.whooshes = c.whooshes;
+  if (c.broll) out.broll_off = [...c.broll];
   if (c.cuts.length) out.cut = c.cuts.map(x => [x.a, x.b]);
   if (c.adds.length) out.add = c.adds.map(x => [x.a, x.b]);
   if (c.emojiAdd.length) out.emoji_add = c.emojiAdd.map(x => [x.word, x.char, x.at]);
@@ -1135,7 +1136,7 @@ function stChanges() {                                   // the pending changes 
 function stCount() {
   const c = stChanges();
   return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null)
-    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
+    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.broll_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
     + (c.emoji_add || []).length + (c.sfx_add || []).length;
 }
 
@@ -1177,6 +1178,7 @@ function studioDraw() {
   const emojiOff = c.emoji ?? new Set(d.emoji.filter(e => !e.on).map(e => e.word));
   const moodOff = c.moods ?? new Set(d.moods.filter(m => !m.on).map(m => m.t));
   const whoosh = c.whooshes ?? d.whooshes;
+  const brollOff = c.broll ?? new Set((d.broll || []).filter(b => !b.on).map(b => b.i));
   const FR = {auto: 'Automatic', left: 'Left person', right: 'Right person', center: 'Centre', split: 'Both people', full: 'Whole picture'};
   const n = stCount();
   const mom = ST.mom;
@@ -1270,6 +1272,14 @@ function studioDraw() {
           <div class="toggles"><label class="switch"><input type="checkbox" id="st-whoosh" ${whoosh ? 'checked' : ''}>
             <span class="track"></span><span>Whooshes on the zooms</span></label></div>
         </section>
+        ${(d.broll || []).length ? `<section class="panel studio-panel">
+          <h2>B-roll</h2>
+          <p class="hint">Pictures and trailer pieces over the speaker. Switch one off to show the speaker there again
+            (for example after a copyright claim on a trailer piece).</p>
+          <div class="toggles">${d.broll.map(b => `<label class="switch"><input type="checkbox" data-broll="${b.i}"
+            ${brollOff.has(b.i) ? '' : 'checked'}><span class="track"></span><span>${esc(b.what)}${b.clip_t != null ? ` at ${b.clip_t.toFixed(1)} s` : ''}
+            <span class="faint">${esc(b.credit)}</span></span></label>`).join('')}</div>
+        </section>` : ''}
       </div>
     </div>`;
   $('#st-go').onclick = () => studioRun(false);
@@ -1310,6 +1320,13 @@ function studioDraw() {
     const off = new Set(moodOff), t = +i.dataset.mood;
     if (i.checked) off.delete(t); else off.add(t);
     ST.ch.moods = off; studioDraw();
+  });
+  $$('[data-broll]').forEach(i => i.onchange = () => {
+    const off = new Set(brollOff), k = +i.dataset.broll;
+    if (i.checked) off.delete(k); else off.add(k);
+    const was = new Set((d.broll || []).filter(b => !b.on).map(b => b.i));
+    ST.ch.broll = off.size === was.size && [...off].every(x => was.has(x)) ? null : off;
+    studioDraw();
   });
   $('#st-whoosh').onchange = e => { ST.ch.whooshes = e.target.checked === d.whooshes ? null : e.target.checked; studioDraw(); };
   // Add a moment

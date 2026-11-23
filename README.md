@@ -166,6 +166,8 @@ from a ClipKaro project folder (ClipKaro v2.10 or newer): PostKaro asks ClipKaro
   or a sound on it, or **Cut out from here** and then click the last word to cut out. **Add a moment** finds words
   said anywhere in the video (or shows the 2 minutes before or after the clip): click the first and last word,
   then **Add**; it plays in its place in time.
+- **B-roll** (0.10.1, ClipKaro v2.14): a clip with pictures or trailer pieces over the speaker lists them; switch
+  one off to show the speaker there again (for example after a copyright claim on a trailer piece).
 
 Press **Make the clip again**: only that clip is cut and edited again (about a minute; the page shows each
 step). **Undo last change** puts the clip back. A post already uploaded but not live yet keeps the old copy, so
