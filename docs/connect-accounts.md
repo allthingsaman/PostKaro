@@ -38,15 +38,18 @@ Page**. Both are free switches.
 1. Open <https://console.cloud.google.com/>. Sign in with the Google account that **owns your YouTube channel**.
 2. **Make a project.** Click the project picker at the top → **New project** → name it `PostKaro` →
    **Create**. Then make sure `PostKaro` is selected at the top.
-3. **Switch on YouTube.** In the search bar type **YouTube Data API v3** → open it → **Enable**.
+3. **Switch on YouTube.** In the search bar type **YouTube Data API v3** → open it → **Enable**. Then type
+   **YouTube Analytics API** → open it → **Enable** too (PostKaro 0.10 reads how your posts did with it: how much
+   of each clip people watched, and shares).
 4. **Set up the login screen.** Menu ☰ → **Google Auth platform** (if it says "not configured yet", click
    **Get started**):
    - **App name:** `PostKaro`. **User support email:** yours → Next
    - **Audience:** **External** → Next
    - **Contact information:** your email → Next
    - Tick that you agree → **Continue** → **Create**
-5. **Add the YouTube permission.** **Data Access** → **Add or remove scopes** → find
-   `.../auth/youtube` ("Manage your YouTube account") → tick it → **Update** → **Save**.
+5. **Add the YouTube permissions.** **Data Access** → **Add or remove scopes** → find
+   `.../auth/youtube` ("Manage your YouTube account") and `.../auth/yt-analytics.readonly` ("View YouTube
+   Analytics reports") → tick both → **Update** → **Save**.
 6. **Fill in Branding, then publish.** "Publish app" stays grey until the **Branding** page has an app
    name, a support email, **a homepage link and a privacy policy link**. PostKaro's own website (its
    GitHub Pages) has both pages.
@@ -146,6 +149,7 @@ Page**. Both are free switches.
 | "URL blocked" or "redirect URI is not whitelisted" (Meta) | Add `http://localhost:8765/oauth/meta` to **Valid OAuth Redirect URIs** (Part B, step 3), and check the app is in **Development** mode. |
 | "Instagram: none found" after connecting | Instagram isn't a Creator/Business account, or isn't linked to the Page (Part 0). Fix that, then **Reconnect**. |
 | "A permission is missing" | Click **Reconnect** and, on Meta's page, allow everything and pick your Page and Instagram. |
+| Posted shows only likes and comments ("no views, watch time, shares yet") | Since PostKaro 0.10 it reads how each post did. Instagram and Facebook need two read-only permissions (`instagram_manage_insights`, `read_insights`): press **Reconnect** once and allow everything. YouTube needs the **YouTube Analytics API** switched on in your Google project (step 3 above; the notice on Posted has the direct link), then **Reconnect** YouTube once. |
 | An ochre square at the top right, or an ochre "Reconnect soon" on the Accounts page | Instagram's login lasts about 60 days, and Meta asks for a fresh login every 90 days. Click **Reconnect** on the Accounts page; it takes a minute. PostKaro warns you 7 days and 1 day before. |
 | "Custom thumbnail not set on YouTube" | Custom thumbnails need a verified channel. Verify yours (phone number) at <https://www.youtube.com/verify>, then set the thumbnail again. |
 | "Custom thumbnail not set on Facebook", a permission is missing | Since PostKaro 0.3, Facebook thumbnails need two more permissions. Press **Reconnect** on the Accounts page and allow everything. |

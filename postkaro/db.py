@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     checked TEXT, status TEXT DEFAULT 'ok', problem TEXT, active INTEGER DEFAULT 1,
     PRIMARY KEY (platform, account_id));
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, post_id INTEGER, at TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS stats (id INTEGER PRIMARY KEY, post_id INTEGER, taken TEXT, age_days REAL, data TEXT);
+CREATE INDEX IF NOT EXISTS stats_post ON stats (post_id, taken);
 """
 
 
@@ -61,7 +63,8 @@ def parse(s):
 
 # columns added later (v0.3): the clip's custom thumbnail, and a post's non-blocking note
 ADDED = {
-    'clips': [('cover', 'TEXT'), ('cover_kind', 'TEXT'), ('cover_ms', 'INTEGER'), ('cover_v', 'INTEGER')],
+    'clips': [('cover', 'TEXT'), ('cover_kind', 'TEXT'), ('cover_ms', 'INTEGER'), ('cover_v', 'INTEGER'),
+              ('facts', 'TEXT')],              # 0.10: what the clip is (ClipKaro's critic scores, kind), for learning
     'posts': [('note', 'TEXT')],
 }
 _ready = set()

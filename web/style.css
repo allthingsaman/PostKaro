@@ -721,3 +721,7 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 .emoji-pick { display: flex; flex-wrap: wrap; gap: var(--space-2xs); align-items: center; }
 .emoji-pick .btn { min-width: 40px; font-size: 1.05rem; }
 .emoji-pick .input-sm { width: 9rem; min-height: var(--ctl-h-sm); }
+
+/* ---------- 0.10: how a live post did ---------- */
+.q-row .numbers { font-size: var(--text-xs); color: var(--color-ink-2); margin-top: 2px; }
+.q-row .numbers .faint { color: var(--color-muted); }

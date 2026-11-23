@@ -10,6 +10,7 @@ postkaro/
   worker.py              the background loop: moves each post along, checks logins, sends notifications
   kit.py                 reads post.json or a ClipKaro project folder into drafts
   studio.py              the Studio: asks ClipKaro to change one clip and make it again, follows the job
+  stats.py               how live posts did: reads their numbers at 1, 3, 7, 28 days (a background thread)
   planner.py             "Plan for me"
   rules.py               each platform's limits (errors block, warnings only show)
   db.py                  SQLite: batches, clips, posts, accounts, events (no secrets)
@@ -138,6 +139,28 @@ a post of the clip is uploading, processing, waiting or publishing (the platform
 first); live posts are only mentioned. After a job: the clip's length and size are read again and a "frame"
 thumbnail is made again from the new video; the clip's media and still URLs carry the file's time (`?v=`), so
 the browser never shows the old video.
+
+## How posts did (`stats.py`, 0.10)
+A second background thread (`StatsWorker`, every 10 minutes, at most 25 posts a round, so posting is never held
+up and the APIs stay calm) reads each live post at about 1, 3, 7 and 28 days (`CHECKPOINTS`; a post never read
+before is read once, older ones too). Each platform's `stats()` returns basic counts always and the rest when
+the login allows it, with `missing: [{what, fix: enable | reconnect | later, link}]` otherwise:
+- YouTube: `videos.list` statistics (views, likes, comments); the YouTube Analytics API over the first 7 days
+  (`engagedViews`, `averageViewPercentage`, `averageViewDuration`, `shares`, `subscribersGained`), which needs
+  the API enabled in the Google project and the `yt-analytics.readonly` permission (asked at Connect since 0.10;
+  an older login keeps working with its own permissions: it is refreshed with them, never with the new list).
+- Instagram (the published reel's `media_id`): `like_count`, `comments_count`; insights `views`, `reach`,
+  `shares`, `saved`, `ig_reels_avg_watch_time`, `reels_skip_rate` with `instagram_manage_insights`.
+- Facebook (the reel's video id, Page token): likes and comments summaries; `video_insights`
+  `fb_reels_total_plays`, `blue_reels_play_count`, `post_video_avg_time_watched`, `post_video_social_actions`
+  (comments and shares together), `post_video_followers` with `read_insights`. (`post_impressions_unique` no
+  longer exists for reels: checked 23 November 2026.) An unknown metric is skipped, not fatal.
+Readings go into the `stats` table (post, time, age in days, JSON). `stats.numbers()` turns the reading closest to
+day 7 into the three numbers ClipKaro learns from (reach, watched %, shares per 1,000 views; likes and comments
+per 1,000 stand in until shares can be read); `run.py stats --json` hands every live post's best reading to
+ClipKaro; `stats.gaps()` says once per platform what is missing and how to unlock it (Posted shows it).
+Measured on the owner's 392 live posts (23 November): YouTube views, likes and comments and Instagram / Facebook
+likes and comments read with the existing logins; the rest waits for the API switch and a Reconnect.
 
 ## Tests
 

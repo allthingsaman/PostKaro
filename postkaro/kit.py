@@ -62,7 +62,7 @@ def from_clipkaro(folder):
     for sub in ('clips', 'edited'):                 # edited wins
         for f in (folder / sub).glob('*.mp4') if (folder / sub).is_dir() else ():
             head = f.name.split('-')[0]
-            if head.isdigit():
+            if head.isdigit() and not f.stem.endswith('-landscape'):   # the 16:9 copy is not the short (0.10)
                 files[int(head)] = f
     clips = []
     for c in clips_in:
@@ -117,16 +117,18 @@ def import_kit(path):
         dur = probe_duration(f) or c.get('duration')
         size = f.stat().st_size
         row = db.one('SELECT id FROM clips WHERE batch_id=? AND no=?', (bid, c['id']))
+        facts = json.dumps(c['facts']) if c.get('facts') else None
         if row:
-            db.run('UPDATE clips SET file=?, duration=?, size=?, score=?, title=?, caption=?, note=?, deep=? '
-                   'WHERE id=?', (str(f), dur, size, c.get('clip_score'), c.get('title'), c.get('caption'),
-                                  c.get('note'), int(bool(c.get('deep'))), row['id']))
+            db.run('UPDATE clips SET file=?, duration=?, size=?, score=?, title=?, caption=?, note=?, deep=?, '
+                   'facts=COALESCE(?, facts) WHERE id=?', (str(f), dur, size, c.get('clip_score'), c.get('title'),
+                                                           c.get('caption'), c.get('note'), int(bool(c.get('deep'))),
+                                                           facts, row['id']))
             cid = row['id']
         else:
-            cid = db.run('INSERT INTO clips (batch_id, no, file, duration, size, score, title, caption, note, deep) '
-                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            cid = db.run('INSERT INTO clips (batch_id, no, file, duration, size, score, title, caption, note, deep, '
+                         'facts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                          (bid, c['id'], str(f), dur, size, c.get('clip_score'), c.get('title'), c.get('caption'),
-                          c.get('note'), int(bool(c.get('deep')))))
+                          c.get('note'), int(bool(c.get('deep'))), facts))
         texts = default_text(c, k['source_url'], s)
         clip = {'duration': dur, 'size': size}
         for plat, (title, body) in texts.items():

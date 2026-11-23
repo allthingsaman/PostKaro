@@ -171,6 +171,18 @@ Press **Make the clip again**: only that clip is cut and edited again (about a m
 step). **Undo last change** puts the clip back. A post already uploaded but not live yet keeps the old copy, so
 cancel it first (Queue); a live post stays as it is.
 
+## How your posts did
+
+Every live post shows its numbers on **Posted** (views, how much of it people watched, shares, likes), read
+back about 1, 3, 7 and 28 days after it went live. ClipKaro uses them to learn which clips do well on your
+channels (`python run.py learn` in ClipKaro).
+
+What PostKaro can read depends on your logins. Likes and comments always work. For the rest, one step each
+(the Posted page tells you when it's needed):
+- **YouTube:** switch on the **YouTube Analytics API** in your Google project (the notice has the link), then
+  press **Reconnect** on YouTube once.
+- **Instagram and Facebook:** press **Reconnect** once and allow everything (two read-only permissions).
+
 ## The Queue: what the words mean
 
 | Word | What it means |
@@ -265,6 +277,7 @@ python3 run.py service on | off | status   start PostKaro by itself at login, or
 python3 run.py serve                       run it in this window (to see errors)
 python3 run.py post-now <folder> [--dry]   (for ClipKaro's live clipping) add a project and post it everywhere now;
                                            --dry only lists what it would post
+python3 run.py stats [--all] [--json]      read how the live posts did now (--all: every one); --json for ClipKaro
 ```
 
 ## Your own website (needed once, for Google)

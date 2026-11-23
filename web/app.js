@@ -835,12 +835,24 @@ function qRow(p, timeText) {
     ${thumb(p.thumb || `/media/thumb/${p.clip_id}`)}
     <div class="info"><a href="#/post/${p.batch}">#${p.no} ${esc(p.clip_title)}</a>
       <div class="sub">${esc(preview)}</div>
+      ${p.numbers ? numbersLine(p.numbers) : ''}
       ${p.error && p.state !== 'live' ? `<div class="why">${esc(p.error)}</div>` : ''}</div>
     <span class="pfcell">${pf(p.platform)}${accountsOf(p.platform).length > 1 && postAcc(p)
       ? `<small class="pf-to">to ${esc(postAcc(p).name)}</small>` : ''}</span>
     <span class="status">${stateBadge(p)}</span>
     <span class="acts">${actionButtons(p)}</span>
   </div>`;
+}
+
+function numbersLine(n) {                               // how a live post did (0.10)
+  const k = v => v >= 10000 ? `${(v / 1000).toFixed(0)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`;
+  const parts = [];
+  if (n.reach != null) parts.push(`${k(n.reach)} views`);
+  if (n.watched_pct != null) parts.push(`watched ${Math.round(n.watched_pct)}%`);
+  if (n.shares_per_1k != null) parts.push(`${n.shares_per_1k} shares / 1k`);
+  else if (n.likes != null) parts.push(`${k(n.likes)} likes`);
+  if (n.comments) parts.push(`${k(n.comments)} comments`);
+  return parts.length ? `<div class="numbers num">${parts.join(' · ')}<span class="faint"> · day ${Math.round(n.age_days)}</span></div>` : '';
 }
 
 // one click handler for the Queue and Posted lists (the page itself is redrawn, the handler stays)
@@ -854,7 +866,7 @@ $('#main').addEventListener('click', async e => {
 
 let postedFilter = 'all';
 async function postedPage() {
-  const list = await api('/posted');
+  const [list, gaps] = await Promise.all([api('/posted'), api('/numbers/gaps').catch(() => [])]);
   const n = s => list.filter(p => p.state === s).length;
   const shown = postedFilter === 'all' ? list : list.filter(p => p.state === postedFilter);
   const seg = [['all', 'All', list.length], ['live', 'Live', n('live')], ['failed', 'Failed', n('failed')],
@@ -863,6 +875,11 @@ async function postedPage() {
     <div class="page-head"><div><h1>Posted</h1><p class="lead">Everything PostKaro sent, newest first.</p></div>
       ${list.length ? `<div class="seg" role="group" aria-label="Show">${seg.map(([k, label, c]) =>
         `<button type="button" data-filter="${k}" aria-pressed="${postedFilter === k}">${label} <span class="faint num">${c}</span></button>`).join('')}</div>` : ''}</div>
+    ${gaps.filter(g => g.fix !== 'later').map(g => `<div class="notice">${icon('info')}<span><b>${NAMES[g.platform]}</b>: no ${esc(g.what)} yet.
+      ${g.fix === 'enable' ? `Turn on the <a class="link" href="${esc(g.link)}" target="_blank" rel="noopener">YouTube Analytics API</a> in your Google project
+        (one click: Enable), then press <b>Reconnect</b> on YouTube in <a class="link" href="#/accounts">Accounts</a> once.`
+      : `Press <b>Reconnect</b> on ${NAMES[g.platform]} in <a class="link" href="#/accounts">Accounts</a> and allow everything: PostKaro asks to read your posts' numbers (read only).`}
+      Until then it shows likes and comments.</span></div>`).join('')}
     ${shown.length ? `<div class="list posted">${QHEAD}${shown.map(p => qRow(p, whenText(p.posted || p.updated))).join('')}</div>`
       : `<div class="empty">
           <h2>${list.length ? 'Nothing here' : 'Nothing posted yet'}</h2>

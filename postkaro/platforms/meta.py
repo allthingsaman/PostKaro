@@ -9,6 +9,7 @@ The Instagram account must be a Creator/Business account linked to the Page.
 
 Both upload straight from the file on this laptop (resumable upload to rupload.facebook.com).
 """
+import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,8 @@ GRAPH = f'https://graph.facebook.com/{VERSION}'
 DIALOG = f'https://www.facebook.com/{VERSION}/dialog/oauth'
 SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management',
           'instagram_basic', 'instagram_content_publish',
-          'pages_manage_engagement', 'pages_read_user_content']        # the last two: Facebook custom thumbnails
+          'pages_manage_engagement', 'pages_read_user_content',        # these two: Facebook custom thumbnails
+          'instagram_manage_insights', 'read_insights']                   # 0.10: read-only numbers (views, watch time)
 TIMEOUT = (30, 900)
 
 
@@ -184,6 +186,44 @@ def _page_token(account):
     return rec['token']
 
 
+def _insights(path, metrics, token):
+    """{metric: value} from an insights edge; (None, problem) when the permission is missing. A metric Meta no longer
+    knows is skipped (they rename them often)."""
+    def one_call(ms):
+        j = _call('GET', path, params={'metric': ','.join(ms), 'access_token': token})
+        out = {}
+        for d in j.get('data') or []:
+            v = (d.get('values') or [{}])[0].get('value') if d.get('values') else (d.get('total_value') or {}).get('value')
+            out[d['name']] = v
+        return out
+    try:
+        return one_call(metrics), None
+    except PlatformError as e:
+        text = str(e)
+        if 'permission' in text.lower() or '#10)' in text or '#200)' in text:
+            return None, {'what': 'views, watch time, shares', 'fix': 'reconnect'}
+        if 'metric' not in text.lower():
+            raise
+    out = {}
+    for m in metrics:                           # one of them is unknown: ask one by one, keep the good ones
+        try:
+            out.update(one_call([m]))
+        except PlatformError:
+            continue
+    return out, None
+
+
+def _num(v):
+    if isinstance(v, dict):
+        return sum(x for x in v.values() if isinstance(x, (int, float)))
+    return v if isinstance(v, (int, float)) else None
+
+
+IG_METRICS = ['views', 'reach', 'shares', 'saved', 'ig_reels_avg_watch_time', 'reels_skip_rate']
+FB_METRICS = ['fb_reels_total_plays', 'blue_reels_play_count', 'post_video_avg_time_watched',
+              'post_video_social_actions', 'post_video_followers']
+
+
 class _Reader:
     """The video file, read in pieces, reporting progress (keeps memory low for big files)."""
 
@@ -317,6 +357,26 @@ class Instagram(Platform):
         mid = j.get('id')
         return {'media_id': mid, 'url': self._permalink(mid, token) if mid else None}
 
+    def stats(self, post, account):
+        """Likes and comments (always); views, reach, shares, saves, watch time and the 3-second skip rate (with the
+        instagram_manage_insights permission). Instagram gives lifetime numbers only."""
+        token = _user(account)['token']
+        mid = (json.loads(post.get('remote') or '{}') if isinstance(post.get('remote'), str) else post.get('remote') or {}).get('media_id')
+        if not mid:
+            raise PlatformError('This Instagram post has no published reel id.')
+        j = _call('GET', f'/{mid}', params={'fields': 'like_count,comments_count', 'access_token': token})
+        out = {'likes': j.get('like_count'), 'comments': j.get('comments_count'), 'missing': []}
+        ins, problem = _insights(f'/{mid}/insights', IG_METRICS, token)
+        if problem:
+            out['missing'].append(problem)
+        elif ins:
+            out.update(views=_num(ins.get('views')), reach=_num(ins.get('reach')), shares=_num(ins.get('shares')),
+                       saves=_num(ins.get('saved')), skip_rate=_num(ins.get('reels_skip_rate')))
+            ms = _num(ins.get('ig_reels_avg_watch_time'))
+            if ms is not None:
+                out['avg_view_s'] = round(ms / 1000, 2)
+        return out
+
     def _permalink(self, mid, token):
         try:
             return _call('GET', f'/{mid}', params={'fields': 'permalink', 'access_token': token}).get('permalink')
@@ -395,6 +455,32 @@ class Facebook(Platform):
 
     def publish(self, post, account):
         raise PlatformError('Facebook publishes by itself.')
+
+    def stats(self, post, account):
+        """Likes and comments (always); plays, watch time, shares (with the read_insights permission). Lifetime numbers."""
+        token = _page_token(account)
+        vid = post['remote_id']
+        j = _call('GET', f'/{vid}', params={'fields': 'length,likes.summary(true),comments.summary(true)',
+                                             'access_token': token})
+        comments = ((j.get('comments') or {}).get('summary') or {}).get('total_count')
+        out = {'likes': ((j.get('likes') or {}).get('summary') or {}).get('total_count'), 'comments': comments,
+               'missing': []}
+        ins, problem = _insights(f'/{vid}/video_insights', FB_METRICS, token)
+        if problem:
+            out['missing'].append(problem)
+        elif ins:
+            out['views'] = _num(ins.get('fb_reels_total_plays'))
+            out['reach'] = _num(ins.get('blue_reels_play_count'))          # first plays, without replays
+            social = ins.get('post_video_social_actions')
+            if isinstance(social, dict):                                    # by kind: SHARE / COMMENT
+                out['shares'] = next((v for k, v in social.items() if 'SHARE' in str(k).upper()), None)
+            elif isinstance(social, (int, float)):
+                out['shares'] = max(0, social - (comments or 0))            # comments and shares, as one number
+            ms = _num(ins.get('post_video_avg_time_watched'))
+            if ms is not None:
+                out['avg_view_s'] = round(ms / 1000, 2)
+            out['subscribers'] = _num(ins.get('post_video_followers'))
+        return out
 
     def apply_cover(self, post, account):
         """The clip's custom thumbnail, as the reel's preferred thumbnail."""

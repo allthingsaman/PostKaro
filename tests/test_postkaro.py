@@ -16,7 +16,7 @@ HOME = tempfile.mkdtemp(prefix='postkaro-test-')
 os.environ.update(POSTKARO_HOME=HOME, POSTKARO_VAULT='file', POSTKARO_NO_NOTIFY='1')
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from postkaro import covers, db, kit, paths, planner, rules, settings, studio, vault, worker  # noqa: E402
+from postkaro import covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker  # noqa: E402
 from postkaro import platforms  # noqa: E402
 from postkaro.platforms.base import Platform, PlatformError  # noqa: E402
 
@@ -97,6 +97,14 @@ class Fake(Platform):
 
     def cancel(self, post, account):
         self.calls.append(('cancel', post['id']))
+
+    numbers = None
+
+    def stats(self, post, account):
+        self.calls.append(('stats', post['id']))
+        if self.numbers is None:
+            raise PlatformError('no numbers here')
+        return dict(self.numbers)
 
     cover_result = 'ok'
 
@@ -289,6 +297,80 @@ class TestStudio(Base):
         self.assertIn('YouTube', str(e.exception))
         db.update_post(p['id'], state='live')                 # live: allowed, the page says the post stays
         self.assertEqual(studio.blockers(c['id']), '')
+
+
+class TestNumbers(Base):
+    """0.10: live posts' numbers read back at about 1, 3, 7 and 28 days, for ClipKaro's learning."""
+
+    def live_posts(self):
+        self.connect_all()
+        bid = kit.import_kit(clipkaro_project(self.tmp))
+        posts = db.rows("SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.batch_id=? AND p.platform='youtube'", (bid,))
+        now = db.now()
+        for k, p in enumerate(posts):
+            db.update_post(p['id'], state='live', remote_id=f'V{k}', posted_at=db.iso(now - timedelta(days=8 if k == 0 else 0.2)),
+                           url=f'https://youtu.be/V{k}')
+        return [p['id'] for p in posts], now
+
+    def test_due_at_checkpoints(self):
+        ids, now = self.live_posts()
+        self.assertEqual([p['id'] for p in stats.due(now)], [ids[0]])             # 8 days old; the other is too young
+        self.fakes['youtube'].numbers = {'views': 120, 'likes': 6, 'comments': 1, 'missing': [
+            {'what': 'watched %, shares', 'fix': 'enable', 'link': 'https://console.example/enable'}]}
+        self.assertEqual(stats.run(), 1)
+        self.assertEqual(stats.due(now), [])                                        # read after day 7: nothing due
+        self.assertEqual({p['id'] for p in stats.due(now + timedelta(days=21))}, {ids[0], ids[1]})   # day 28; never read
+        self.assertEqual([p['id'] for p in stats.due(now + timedelta(days=1))], [ids[1]])     # the young one at day 1
+
+    def test_numbers_and_gaps(self):
+        ids, now = self.live_posts()
+        self.fakes['youtube'].numbers = {'views': 120, 'likes': 6, 'comments': 1, 'missing': [
+            {'what': 'watched %, shares', 'fix': 'enable', 'link': 'https://console.example/enable'}]}
+        stats.run()
+        row = next(r for r in stats.export() if r['post'] == ids[0])
+        self.assertEqual(row['numbers']['reach'], 120)
+        self.assertIn('score', row)
+        self.assertIn('facts', row)
+        self.assertEqual(row['numbers']['likes_per_1k'], 58.33)           # likes + comments per 1,000 until shares
+        self.assertIsNone(row['numbers']['shares_per_1k'])
+        self.assertEqual(row['clip'], 1)
+        self.assertTrue(row['kit'])
+        g = stats.gaps()
+        self.assertEqual((g[0]['platform'], g[0]['fix'], g[0]['posts']), ('youtube', 'enable', 1))
+        week = {'views': 300, 'week': {'engaged_views': 250, 'avg_view_pct': 92.5, 'shares': 5, 'days': 7.0}}
+        self.assertEqual(stats.numbers(week), {'reach': 250, 'watched_pct': 92.5, 'shares_per_1k': 20.0,
+                                               'likes': None, 'comments': None})
+
+    def test_a_failed_read_is_kept_but_not_used(self):
+        ids, now = self.live_posts()
+        stats.run()                                                         # the fake raises: an error reading
+        self.assertTrue(stats.readings(ids[0])[0]['data']['error'])
+        self.assertIsNone(next(r for r in stats.export() if r['post'] == ids[0])['numbers'])
+
+    def test_facts_kept_for_learning(self):
+        proj = Path(clipkaro_project(self.tmp))
+        shutil.copy(proj / 'edited' / '01-clip-1.mp4', proj / 'edited' / '01-clip-1-landscape.mp4')
+        kit_ = {'postkit': 1, 'project': 'p', 'clips': [{'id': 1, 'file': 'edited/01-clip-1.mp4', 'title': 'T', 'clip_score': 7.5,
+                'facts': {'kind': 'gameplay', 'scores': {'hook': 4.3}, 'pieces': 2}}]}
+        (proj / 'post.json').write_text(json.dumps(kit_))
+        bid = kit.import_kit(proj)
+        c = db.one('SELECT * FROM clips WHERE batch_id=?', (bid,))
+        self.assertEqual(json.loads(c['facts'])['scores']['hook'], 4.3)
+        (proj / 'post.json').unlink()
+        folder = kit.from_clipkaro(proj)                                     # no post.json: the folder itself
+        self.assertTrue(all(not Path(x['file']).stem.endswith('-landscape') for x in folder['clips']))
+
+    def test_platform_helpers(self):
+        from postkaro.platforms import meta, youtube
+        self.assertEqual(meta._num({'SHARE': 3, 'COMMENT': 2}), 5)
+        self.assertIsNone(meta._num('x'))
+        class E(Exception):
+            content = b'YouTube Analytics API has not been used in project 804573963168 before ... ' \
+                      b'https://console.developers.google.com/apis/api/youtubeanalytics.googleapis.com/overview?project=804573963168 then retry'
+        p = youtube.analytics_problem(E())
+        self.assertEqual(p['fix'], 'enable')
+        self.assertTrue(p['link'].endswith('project=804573963168'))
+        self.assertEqual(youtube.analytics_problem(Exception('insufficient authentication scopes'))['fix'], 'reconnect')
 
 
 class TestPlanner(unittest.TestCase):

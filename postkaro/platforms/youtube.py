@@ -15,7 +15,8 @@ from datetime import timedelta
 from .. import db, settings, vault
 from .base import Platform, PlatformError
 
-SCOPES = ['https://www.googleapis.com/auth/youtube']
+SCOPES = ['https://www.googleapis.com/auth/youtube',
+          'https://www.googleapis.com/auth/yt-analytics.readonly']   # 0.10: read-only numbers (watched %, shares)
 os.environ.setdefault('OAUTHLIB_RELAX_TOKEN_SCOPE', '1')   # Google may list the granted scope differently
 TOKEN_URI = 'https://oauth2.googleapis.com/token'
 CHUNK = 8 * 1024 * 1024
@@ -91,7 +92,9 @@ def _creds(account):
     info = vault.get(f"youtube:{account['account_id']}")
     if not info:
         raise PlatformError('The YouTube login is missing on this laptop.', login=True)
-    creds = Credentials.from_authorized_user_info(info, SCOPES)
+    # the permissions this login was given (an older login lacks the read-only numbers one: asking for it on a
+    # refresh would break the login, so it is only asked for at the next Connect / Reconnect)
+    creds = Credentials.from_authorized_user_info(info, info.get('scopes') or SCOPES[:1])
     if not creds.valid:
         try:
             creds.refresh(Request())
@@ -147,6 +150,27 @@ def _err(e):
             return PlatformError(f'YouTube is busy ({status}).', retry=True)
         return PlatformError(f'YouTube said: {reason or status} {_short(e)}')
     return PlatformError(f'Could not reach YouTube ({_short(e)}).', retry=True)
+
+
+ANALYTICS = ('views,engagedViews,averageViewDuration,averageViewPercentage,shares,likes,comments,subscribersGained')
+KEYS = {'views': 'views', 'engagedViews': 'engaged_views', 'averageViewDuration': 'avg_view_s',
+        'averageViewPercentage': 'avg_view_pct', 'shares': 'shares', 'likes': 'likes', 'comments': 'comments',
+        'subscribersGained': 'subscribers'}
+
+
+def analytics_problem(e):
+    """Why the YouTube Analytics numbers can't be read, as {'what', 'fix', 'link'?}."""
+    import re
+    text = str(getattr(e, 'content', b'') or e)
+    if isinstance(text, bytes):
+        text = text.decode('utf-8', 'replace')
+    if 'has not been used in project' in text or 'it is disabled' in text or 'SERVICE_DISABLED' in text:
+        m = re.search(r'https://console\.developers\.google\.com/apis/api/youtubeanalytics\.googleapis\.com/overview\?project=\d+', text)
+        return {'what': 'watched %, shares', 'fix': 'enable',
+                'link': m.group(0) if m else 'https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com'}
+    if 'insufficient' in text.lower() or 'scope' in text.lower() or 'Forbidden' in text:
+        return {'what': 'watched %, shares', 'fix': 'reconnect'}
+    return {'what': 'watched %, shares', 'fix': 'later', 'why': _short(e)}
 
 
 # ---------- the plug-in ----------
@@ -276,6 +300,38 @@ class YouTube(Platform):
 
     def publish(self, post, account):
         raise PlatformError('YouTube publishes by itself.')
+
+    def stats(self, post, account):
+        """Views, likes, comments (always); engaged views, watched %, shares over the first 7 days (YouTube Analytics,
+        when its API is on in your Google project and the login has its read-only permission)."""
+        from googleapiclient.discovery import build
+        from googleapiclient.errors import HttpError
+        creds = _creds(account)
+        vid = post['remote_id']
+        try:
+            r = _build(creds).videos().list(part='statistics', id=vid).execute()
+        except Exception as e:
+            raise _err(e)
+        if not r.get('items'):
+            raise PlatformError('YouTube no longer has this video (deleted or private?).')
+        st = r['items'][0].get('statistics') or {}
+        out = {'views': int(st.get('viewCount', 0)), 'likes': int(st.get('likeCount', 0)),
+               'comments': int(st.get('commentCount', 0)), 'missing': []}
+        posted = db.parse(post['posted_at'])
+        end = min(db.now(), posted + timedelta(days=7))
+        try:
+            a = build('youtubeAnalytics', 'v2', credentials=creds, cache_discovery=False)
+            q = a.reports().query(ids='channel==MINE', startDate=posted.date().isoformat(),
+                                  endDate=end.date().isoformat(), metrics=ANALYTICS, filters=f'video=={vid}').execute()
+            names = [h['name'] for h in q.get('columnHeaders', [])]
+            row = (q.get('rows') or [[0] * len(names)])[0]
+            out['week'] = {KEYS[n]: v for n, v in zip(names, row) if n in KEYS}
+            out['week']['days'] = round((end - posted).total_seconds() / 86400, 1)
+        except HttpError as e:
+            out['missing'].append(analytics_problem(e))
+        except Exception as e:
+            out['missing'].append({'what': 'watched %, shares', 'fix': 'later', 'why': _short(e)})
+        return out
 
     def apply_cover(self, post, account):
         """The clip's custom thumbnail (after processing, which poll() has seen by then). 50 quota units."""

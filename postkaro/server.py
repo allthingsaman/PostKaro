@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, covers, db, kit, paths, planner, rules, settings, studio, vault, worker
+from . import __version__, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -536,7 +536,17 @@ def queue(request, body):
 
 
 def posted(request, body):
-    return listing(db.DONE, 'p.updated DESC')
+    out = listing(db.DONE, 'p.updated DESC')
+    for v in out:                                  # how a live post did (0.10): its best reading
+        if v['state'] == 'live':
+            b = stats.best(stats.readings(v['id']))
+            if b:
+                v['numbers'] = {**stats.numbers(b['data']), 'age_days': b['age_days']}
+    return out
+
+
+def numbers_gaps(request, body):
+    return stats.gaps()
 
 
 def save_settings(request, body):
@@ -724,7 +734,10 @@ async def lifespan(app):
     db.connect().close()
     WORKER = worker.Worker()
     WORKER.start()
+    numbers = stats.StatsWorker()                  # 0.10: how live posts did, read in the background
+    numbers.start()
     yield
+    numbers.stop()
     WORKER.stop()
 
 
@@ -747,7 +760,7 @@ def routes():
         R('/api/post/{id:int}/{action}', api(post_action), methods=['POST']),
         R('/api/clip/{id:int}/remove', api(remove_clip), methods=['POST']),
         R('/api/clip/{id:int}/restore', api(remove_clip), methods=['POST']),
-        R('/api/queue', api(queue)), R('/api/posted', api(posted)),
+        R('/api/queue', api(queue)), R('/api/posted', api(posted)), R('/api/numbers/gaps', api(numbers_gaps)),
         R('/api/studio', api(studio_list)), R('/api/studio/clip/{id:int}', api(studio_clip)),
         R('/api/studio/clip/{id:int}/lines', api(studio_lines)),
         R('/api/studio/clip/{id:int}/apply', api(studio_apply), methods=['POST']),

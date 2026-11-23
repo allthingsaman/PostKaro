@@ -50,6 +50,12 @@ class Platform:
         """Remove an uploaded post that isn't live yet (or the waiting upload)."""
         return None
 
+    def stats(self, post, account):
+        """The live post's numbers (0.10): a dict with any of views, engaged_views, reach, likes, comments, shares,
+        saves, avg_view_pct, avg_view_s, skip_rate, subscribers, plus 'window_days' (how many days they cover) and
+        'missing': [{'what', 'fix': 'enable' | 'reconnect' | 'later', 'link'?}] for numbers it couldn't read."""
+        raise PlatformError(f'{self.name} gives no numbers in PostKaro yet.')
+
     def apply_cover(self, post, account):
         """Set the clip's custom thumbnail on the uploaded video, if this platform can and it isn't set yet.
         -> None (nothing to do) or a dict merged into post['remote']: {'cover_v': version, 'note': text or None}.
