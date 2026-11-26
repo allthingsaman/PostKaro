@@ -117,28 +117,55 @@ def import_kit(path):
         dur = probe_duration(f) or c.get('duration')
         size = f.stat().st_size
         row = db.one('SELECT id FROM clips WHERE batch_id=? AND no=?', (bid, c['id']))
-        facts = json.dumps(c['facts']) if c.get('facts') else None
+        fx = dict(c.get('facts') or {})
+        tags = ((c.get('text') or {}).get('youtube') or {}).get('tags')
+        if tags:                                        # 0.11: YouTube's own tags (EditKaro's long videos)
+            fx['youtube_tags'] = [str(t) for t in tags]
+        facts = json.dumps(fx) if fx else None
+        kind = c.get('kind') if c.get('kind') in ('long', 'short') else None
         if row:
             db.run('UPDATE clips SET file=?, duration=?, size=?, score=?, title=?, caption=?, note=?, deep=?, '
-                   'facts=COALESCE(?, facts) WHERE id=?', (str(f), dur, size, c.get('clip_score'), c.get('title'),
-                                                           c.get('caption'), c.get('note'), int(bool(c.get('deep'))),
-                                                           facts, row['id']))
+                   'facts=COALESCE(?, facts), kind=? WHERE id=?', (str(f), dur, size, c.get('clip_score'), c.get('title'),
+                                                                   c.get('caption'), c.get('note'), int(bool(c.get('deep'))),
+                                                                   facts, kind, row['id']))
             cid = row['id']
         else:
             cid = db.run('INSERT INTO clips (batch_id, no, file, duration, size, score, title, caption, note, deep, '
-                         'facts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                         'facts, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                          (bid, c['id'], str(f), dur, size, c.get('clip_score'), c.get('title'), c.get('caption'),
-                          c.get('note'), int(bool(c.get('deep'))), facts))
+                          c.get('note'), int(bool(c.get('deep'))), facts, kind))
         texts = default_text(c, k['source_url'], s)
-        clip = {'duration': dur, 'size': size}
+        clip = {'duration': dur, 'size': size, 'kind': kind}
+        only = [x for x in c.get('platforms') or [] if x in texts]   # 0.11: a clip for some platforms only
         for plat, (title, body) in texts.items():
+            if only and plat not in only:
+                continue
             if db.one('SELECT id FROM posts WHERE clip_id=? AND platform=?', (cid, plat)):
                 continue
             # a video the platform can't take (too long for a Facebook Reel) starts unticked; text can be fixed
             hard = rules.media_problems(plat, clip)
             db.run('INSERT INTO posts (clip_id, platform, enabled, title, body, state, updated) '
                    'VALUES (?, ?, ?, ?, ?, "draft", ?)', (cid, plat, int(not hard), title, body, db.iso(db.now())))
+    link_after(bid, k['clips'])
     return bid
+
+
+def link_after(bid, clips):
+    """0.11: a clip with "after": {"clip": N, "platform": "youtube"} goes out after that post (EditKaro's Instagram
+    teaser after its YouTube video): "{youtube_link}" in its text becomes that video's link, and it waits for it."""
+    for c in clips:
+        a = c.get('after') or {}
+        if not a.get('clip'):
+            continue
+        dep = db.one('SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.batch_id=? AND c.no=? AND '
+                     'p.platform=?', (bid, a['clip'], a.get('platform') or 'youtube'))
+        me = db.one('SELECT id FROM clips WHERE batch_id=? AND no=?', (bid, c['id']))
+        if not dep or not me:
+            continue
+        name = settings.NAMES.get(a.get('platform') or 'youtube', 'YouTube')
+        db.run('UPDATE posts SET after_post=?, note=? WHERE clip_id=? AND after_post IS NULL',
+               (dep['id'], f'Goes out after the {name} video of clip {a["clip"]} is public, with its link where the text '
+                           'says {youtube_link}.', me['id']))
 
 
 def is_own(batch, s=None):

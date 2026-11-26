@@ -1068,3 +1068,122 @@ class TestWindowsAndMac(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestLongVideoAndTeaser(Base):
+    """0.11 (EditKaro): a long video to YouTube and the Facebook Page as normal videos; an Instagram-only teaser that
+    goes out after the YouTube video, with its link."""
+
+    def kit(self):
+        d = Path(self.tmp)
+        (d / 'long.mp4').write_bytes(b'0' * 100)
+        (d / 'teaser.mp4').write_bytes(b'0' * 50)
+        (d / 'post.json').write_text(json.dumps({'postkit': 1, 'made_by': 'EditKaro 0.13', 'project': 'review', 'clips': [
+            {'id': 1, 'kind': 'long', 'platforms': ['youtube', 'facebook'], 'file': 'long.mp4', 'duration': 300,
+             'title': 'Long review', 'text': {'youtube': {'title': 'Long review', 'description': 'd\n\n0:00 Start',
+                                                          'tags': ['ramayana', 'review']},
+                                              'facebook': {'caption': 'fb text'}}},
+            {'id': 2, 'platforms': ['instagram'], 'after': {'clip': 1, 'platform': 'youtube'}, 'file': 'teaser.mp4',
+             'duration': 30, 'title': 'Teaser',
+             'text': {'instagram': {'caption': 'Watch it all. Full video on YouTube: {youtube_link}'}}}]}))
+        return kit.import_kit(d)
+
+    def posts(self, no):
+        return {r['platform']: r for r in db.rows('SELECT p.* FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.no=?',
+                                                   (no,))}
+
+    def test_the_kit(self):
+        self.kit()
+        long, teaser = self.posts(1), self.posts(2)
+        self.assertEqual(sorted(long), ['facebook', 'youtube'])                 # no Instagram post for the long video
+        self.assertTrue(long['facebook']['enabled'])                              # 5 min: fine as a Page video
+        self.assertEqual(sorted(teaser), ['instagram'])
+        self.assertEqual(teaser['instagram']['after_post'], long['youtube']['id'])
+        self.assertIn('after the YouTube video', teaser['instagram']['note'])
+        c = db.one('SELECT * FROM clips WHERE no=1')
+        self.assertEqual(c['kind'], 'long')
+        self.assertEqual(json.loads(c['facts'])['youtube_tags'], ['ramayana', 'review'])
+        self.kit()                                                                # adding it again changes nothing
+        self.assertEqual(len(db.rows('SELECT id FROM posts')), 3)
+
+    def test_rules_for_a_long_video(self):
+        self.assertEqual(rules.media_problems('facebook', {'duration': 300, 'kind': 'long'}), [])
+        self.assertTrue(rules.media_problems('facebook', {'duration': 300}))      # as a Reel: too long
+        self.assertTrue(rules.media_problems('facebook', {'duration': 5 * 3600, 'kind': 'long'}))
+        self.assertIn('teaser', rules.media_problems('instagram', {'duration': 300, 'kind': 'long'})[0])
+        _, warn = rules.check('youtube', 'T', 'd', {'duration': 300, 'kind': 'long'})
+        self.assertFalse(any('Short' in w for w in warn))
+
+    def test_the_teaser_waits_for_the_youtube_link(self):
+        self.connect_all()
+        self.kit()
+        now = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
+        yt, ig = self.posts(1)['youtube']['id'], self.posts(2)['instagram']['id']
+        db.update_post(ig, state='scheduled', when_utc=db.iso(now + timedelta(hours=1)))    # earlier than the video
+        worker.tick(now)
+        self.assertIn('schedule it first', db.post(ig)['note'])                  # the video is still a draft
+        self.assertEqual(self.fakes['instagram'].calls, [])
+        db.update_post(yt, state='scheduled', when_utc=db.iso(now + timedelta(hours=3)))
+        worker.tick(now + timedelta(minutes=2))                                    # the video uploads ...
+        worker.tick(now + timedelta(minutes=4))                                    # ... then the teaser gets its link
+        p = db.post(ig)
+        self.assertIn(f'https://youtu.be/R{yt}', p['body'])
+        self.assertNotIn('{youtube_link}', p['body'])
+        self.assertEqual(db.parse(p['when_utc']), now + timedelta(hours=3, minutes=15))   # after the video
+        self.assertEqual(p['state'], 'processing')
+        self.assertEqual(self.fakes['instagram'].calls[0][0], 'upload')
+
+    def test_the_teaser_fails_when_its_video_does(self):
+        self.connect_all()
+        self.kit()
+        now = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
+        yt, ig = self.posts(1)['youtube']['id'], self.posts(2)['instagram']['id']
+        db.update_post(yt, state='failed')
+        db.update_post(ig, state='scheduled', when_utc=None)
+        worker.tick(now)
+        p = db.post(ig)
+        self.assertEqual(p['state'], 'failed')
+        self.assertIn('is not going out', p['error'])
+
+
+class TestLongVideoPlatforms(unittest.TestCase):
+    def test_youtube_link_for_a_long_video(self):
+        from postkaro.platforms import youtube
+        self.assertTrue(youtube._long({'clip': {'kind': 'long'}}))
+        self.assertTrue(youtube._long({'clip': {'duration': 600}}))
+        self.assertFalse(youtube._long({'clip': {'duration': 40}}))
+        self.assertEqual(youtube._facts({'clip': {'facts': '{"youtube_tags": ["a"]}'}}), {'youtube_tags': ['a']})
+
+    def test_facebook_page_video_upload(self):
+        """A long video: Facebook's chunked upload to /{page}/videos, the pieces it asks for, then finish with the
+        title, text and (scheduled) publish time."""
+        from unittest import mock
+        from postkaro.platforms import meta
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'long.mp4'
+            f.write_bytes(bytes(range(25)))
+            calls, got = [], bytearray()
+
+            def fake_call(method, url, **kw):
+                data = kw.get('data') or {}
+                calls.append((url, data.get('upload_phase')))
+                if data.get('upload_phase') == 'start':
+                    self.assertEqual(data['file_size'], '25')
+                    return {'video_id': 'V1', 'upload_session_id': 'S1', 'start_offset': '0', 'end_offset': '10'}
+                if data.get('upload_phase') == 'transfer':
+                    got.extend(kw['files']['video_file_chunk'][1])
+                    a = int(data['start_offset']) + len(kw['files']['video_file_chunk'][1])
+                    return {'start_offset': str(a), 'end_offset': str(min(25, a + 10))}
+                self.assertEqual(data['published'], 'false')
+                self.assertEqual(data['scheduled_publish_time'], str(int(when.timestamp())))
+                self.assertEqual(data['title'], 'Long review')
+                return {'success': True}
+            when = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+            post = {'clip': {'kind': 'long', 'file': str(f), 'title': 'Long review'}, 'body': 'text', 'when': when}
+            with mock.patch.object(meta, '_call', side_effect=fake_call), \
+                    mock.patch.object(meta, '_page_token', return_value='T'):
+                r = meta.Facebook().upload(post, {'account_id': 'P1'}, lambda x: None)
+            self.assertEqual(r['id'], 'V1')
+            self.assertEqual(bytes(got), bytes(range(25)))                          # every byte, in order
+            self.assertTrue(all(u.startswith(meta.GRAPH_VIDEO + '/P1/videos') for u, _ in calls))
+            self.assertEqual([p for _, p in calls], ['start', 'transfer', 'transfer', 'transfer', 'finish'])

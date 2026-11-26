@@ -83,6 +83,10 @@ def step(pid, now, s):
             raise PlatformError(f'{settings.NAMES[p["platform"]]} is not connected. Connect it on the Accounts page, '
                                 f'then press Retry.')
         if st == 'scheduled':
+            if p.get('after_post'):
+                if linked(p, now):
+                    return                                  # 0.11: waits for the video it links to
+                when = p['when']
             if when and plat.remote_schedule and plat.max_ahead and when - now > plat.max_ahead:
                 return                                      # too far ahead for the platform: wait
             if when and not plat.remote_schedule and plat.upload_ahead and when - now > plat.upload_ahead:
@@ -177,6 +181,37 @@ def touch_cover(p, plat, acc):
     p['remote'] = {**p['remote'], **r}
     db.update_post(p['id'], remote=p['remote'], note=note)
     db.log(p['id'], f'thumbnail: {note or "set"}')
+
+
+AFTER_GAP = timedelta(minutes=15)           # a teaser goes out this long after the video it links to is public
+
+
+def linked(p, now):
+    """0.11: a post that goes out after another (EditKaro's Instagram teaser after its YouTube video). It waits until
+    that one is uploaded (and, when that one goes out at once, until it is live); then "{youtube_link}" in its text
+    becomes the video's link, and its time is moved to at least AFTER_GAP after the video's. -> True while it waits."""
+    dep = db.post(p['after_post'])
+    name = settings.NAMES.get((dep or {}).get('platform'), 'YouTube')
+    if not dep or dep['state'] in ('failed', 'cancelled', 'missed') or not dep['enabled']:
+        raise PlatformError(f'The {name} video this post links to is not going out (failed, removed or not ticked). '
+                            f'Post it first (or take the link out of this text), then press Retry.')
+    if not dep.get('remote_id') or (not dep.get('when_utc') and dep['state'] != 'live'):
+        why = (f'Waiting for the {name} video: schedule it first.' if dep['state'] == 'draft' else
+               f'Waiting for the {name} video to be uploaded: its link goes into this text.')
+        if p.get('note') != why:
+            db.update_post(p['id'], note=why)
+        db.update_post(p['id'], next_try=db.iso(now + timedelta(minutes=1)))
+        return True
+    link = f"https://youtu.be/{dep['remote_id']}" if dep['platform'] == 'youtube' else (dep.get('url') or '')
+    if '{youtube_link}' in (p.get('body') or '') and link:
+        p['body'] = p['body'].replace('{youtube_link}', link)
+        db.update_post(p['id'], body=p['body'], note=f'Links to the {name} video: {link}')
+    dep_when = db.parse(dep['when_utc'])
+    if dep_when and (p['when'] or now) < dep_when + AFTER_GAP:
+        p['when'] = dep_when + AFTER_GAP
+        db.update_post(p['id'], when_utc=db.iso(p['when']))
+        db.log(p['id'], f'moved to {db.iso(p["when"])}: after the {name} video')
+    return False
 
 
 def step_publish(p, now, s, grace):

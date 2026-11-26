@@ -5,7 +5,8 @@ for a fresh login every 90 days for Instagram access) and one key per Facebook P
 The Instagram account must be a Creator/Business account linked to the Page.
 
   Instagram  no scheduling on Meta's side: upload up to 23 h before the time, PostKaro publishes at the time
-  Facebook   Page Reels (3-90 s), scheduled on Facebook's side (10 minutes to 29 days ahead)
+  Facebook   Page Reels (3-90 s), scheduled on Facebook's side (10 minutes to 29 days ahead); 0.11: a long video
+             (EditKaro, kind "long") as a normal Page video (graph-video.facebook.com, chunked upload)
 
 Both upload straight from the file on this laptop (resumable upload to rupload.facebook.com).
 """
@@ -20,6 +21,8 @@ from .base import Platform, PlatformError
 
 VERSION = 'v27.0'
 GRAPH = f'https://graph.facebook.com/{VERSION}'
+GRAPH_VIDEO = f'https://graph-video.facebook.com/{VERSION}'    # 0.11: Page video uploads (long videos)
+FB_LONG_METRICS = ['total_video_views', 'total_video_avg_time_watched']
 DIALOG = f'https://www.facebook.com/{VERSION}/dialog/oauth'
 SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management',
           'instagram_basic', 'instagram_content_publish',
@@ -409,6 +412,8 @@ class Facebook(Platform):
         return {'ok': True, 'name': j.get('name') or account['name'], 'expires': None}
 
     def upload(self, post, account, progress):
+        if (post.get('clip') or {}).get('kind') == 'long':
+            return self.upload_video(post, account, progress)
         token, page = _page_token(account), account['account_id']
         s = _call('POST', f'/{page}/video_reels', data={'upload_phase': 'start', 'access_token': token})
         vid = s['video_id']
@@ -422,6 +427,37 @@ class Facebook(Platform):
             data['video_state'] = 'PUBLISHED'
         _call('POST', f'/{page}/video_reels', data=data)
         return {'id': vid, 'scheduled': bool(when)}
+
+    def upload_video(self, post, account, progress):
+        """0.11: a long video as a normal Page video (Reels are 3-90 s): Facebook's chunked upload (start, the pieces
+        Facebook asks for, finish with the title, text and time; scheduled = unpublished with a publish time)."""
+        import os
+        token, page = _page_token(account), account['account_id']
+        path = post['clip']['file']
+        size = os.path.getsize(path)
+        url = f'{GRAPH_VIDEO}/{page}/videos'
+        s = _call('POST', url, data={'upload_phase': 'start', 'file_size': str(size), 'access_token': token})
+        vid, sess = s['video_id'], s['upload_session_id']
+        start, end = int(s['start_offset']), int(s['end_offset'])
+        with open(path, 'rb') as f:
+            while start < end:
+                f.seek(start)
+                piece = f.read(end - start)
+                j = _call('POST', url, data={'upload_phase': 'transfer', 'upload_session_id': sess,
+                                             'start_offset': str(start), 'access_token': token},
+                          files={'video_file_chunk': ('piece', piece, 'application/octet-stream')})
+                start, end = int(j['start_offset']), int(j['end_offset'])
+                progress(start / max(1, size))
+        when = post.get('when')
+        data = {'upload_phase': 'finish', 'upload_session_id': sess, 'title': (post['clip'].get('title') or '')[:250],
+                'description': post['body'] or '', 'access_token': token}
+        if when:
+            data.update(published='false', scheduled_publish_time=str(int(when.timestamp())))
+        j = _call('POST', url, data=data)
+        if not j.get('success', True):
+            raise PlatformError('Facebook did not accept the video at the end of the upload.', retry=True)
+        progress(1.0)
+        return {'id': vid, 'scheduled': bool(when), 'kind': 'video'}
 
     def poll(self, post, account):
         j = _call('GET', f"/{post['remote_id']}", params={'fields': 'status,permalink_url',
@@ -465,6 +501,16 @@ class Facebook(Platform):
         comments = ((j.get('comments') or {}).get('summary') or {}).get('total_count')
         out = {'likes': ((j.get('likes') or {}).get('summary') or {}).get('total_count'), 'comments': comments,
                'missing': []}
+        if (post.get('clip') or {}).get('kind') == 'long':    # 0.11: a normal Page video's own numbers
+            ins, problem = _insights(f'/{vid}/video_insights', FB_LONG_METRICS, token)
+            if problem:
+                out['missing'].append(problem)
+            elif ins:
+                out['views'] = _num(ins.get('total_video_views'))
+                ms = _num(ins.get('total_video_avg_time_watched'))
+                if ms is not None:
+                    out['avg_view_s'] = round(ms / 1000, 2)
+            return out
         ins, problem = _insights(f'/{vid}/video_insights', FB_METRICS, token)
         if problem:
             out['missing'].append(problem)

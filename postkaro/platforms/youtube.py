@@ -175,6 +175,20 @@ def analytics_problem(e):
 
 # ---------- the plug-in ----------
 
+
+def _facts(post):
+    try:
+        import json
+        return json.loads((post.get('clip') or {}).get('facts') or '{}') or {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _long(post):
+    """0.11: a long video (EditKaro), or anything over YouTube's 3 minutes for a Short: a normal video's link."""
+    c = post.get('clip') or {}
+    return c.get('kind') == 'long' or (c.get('duration') or 0) > 180
+
 class YouTube(Platform):
     name = 'youtube'
     remote_schedule = True
@@ -211,6 +225,9 @@ class YouTube(Platform):
             status['privacyStatus'] = vis
         body = {'snippet': {'title': post['title'], 'description': post['body'] or '',
                             'categoryId': str(s.get('youtube_category') or '24')}, 'status': status}
+        tags = _facts(post).get('youtube_tags')
+        if tags:                                        # 0.11: a long video's tags (EditKaro)
+            body['snippet']['tags'] = tags
         yt = _build(_creds(account))
         req = yt.videos().insert(part='snippet,status', body=body,
                                  notifySubscribers=bool(s.get('youtube_notify_subscribers', True)),
@@ -255,7 +272,8 @@ class YouTube(Platform):
             return 'processing', None
         expected = post['remote'].get('visibility', 'public')
         if st.get('privacyStatus') == expected and not (expected == 'public' and st.get('publishAt')):
-            return 'live', f'https://www.youtube.com/shorts/{vid}'
+            return 'live', (f'https://www.youtube.com/watch?v={vid}' if _long(post) else
+                            f'https://www.youtube.com/shorts/{vid}')
         return 'ready', None
 
     def update(self, post, account):

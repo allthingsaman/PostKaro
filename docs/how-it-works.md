@@ -194,3 +194,14 @@ The real platform calls can only be tested with real accounts (docs/connect-acco
   - the line icons: `web/icons.js`, a few icons from Lucide, ISC licence;
   - the mascot: `web/img`. Since 0.4 only the browser tab icon (`favicon.png`) uses it. `logo.png`,
     `mascot.png` and the old Inter font are no longer used by the page.
+
+## EditKaro ↔ PostKaro: a long video and its teaser (0.11)
+EditKaro (the editing app) writes a `post.json` with two clips (see [post-kit.md](post-kit.md)):
+- the finished long video, `kind: "long"`, for YouTube and Facebook only: a normal YouTube video (tags, chapters in
+  the description, a `watch?v=` link) and a normal Facebook Page video (`graph-video.facebook.com/{page}/videos`,
+  Facebook's chunked upload: start, the pieces Facebook asks for, finish with the title, text and publish time);
+- the vertical teaser (made by ClipKaro from the finished video), for Instagram only, with `after` pointing at the
+  long video's YouTube post. The worker holds the teaser until that video is uploaded (YouTube uploads at once, so
+  its id is known early), writes `https://youtu.be/<id>` where the caption says `{youtube_link}`, and moves the
+  teaser's time to at least 15 minutes after the video's. If the video fails or is removed, the teaser fails with a
+  plain-words reason instead of posting a dead link.

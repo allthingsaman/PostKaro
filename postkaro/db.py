@@ -64,8 +64,10 @@ def parse(s):
 # columns added later (v0.3): the clip's custom thumbnail, and a post's non-blocking note
 ADDED = {
     'clips': [('cover', 'TEXT'), ('cover_kind', 'TEXT'), ('cover_ms', 'INTEGER'), ('cover_v', 'INTEGER'),
-              ('facts', 'TEXT')],              # 0.10: what the clip is (ClipKaro's critic scores, kind), for learning
-    'posts': [('note', 'TEXT')],
+              ('facts', 'TEXT'),               # 0.10: what the clip is (ClipKaro's critic scores, kind), for learning
+              ('kind', 'TEXT')],               # 0.11: "long" = a long video (EditKaro): a normal YouTube / Facebook video
+    'posts': [('note', 'TEXT'),
+              ('after_post', 'INTEGER')],      # 0.11: goes out after that post (a teaser after its YouTube video)
 }
 _ready = set()
 

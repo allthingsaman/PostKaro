@@ -8,7 +8,8 @@ import re
 LIMITS = {
     'youtube': {'title': 100, 'desc_bytes': 5000, 'short_max': 180},
     'instagram': {'caption': 2200, 'hashtags': 5, 'mentions': 20, 'min': 3, 'max': 900, 'mb': 300},
-    'facebook': {'caption': 5000, 'min': 3, 'max': 90},
+    'facebook': {'caption': 5000, 'min': 3, 'max': 90,
+                 'long_max': 4 * 3600, 'long_mb': 10 * 1024},   # 0.11: a normal Page video (Facebook's help: 240 min, 10 GB)
 }
 TAG = re.compile(r'(?<![\w#])#[^\s#.,!?;:()\[\]{}"\'।]+')
 MENTION = re.compile(r'(?<![\w@])@[\w.]+')
@@ -37,7 +38,15 @@ def drop_tags(text, drop=('#shorts',), keep=None):
 def media_problems(platform, clip):
     """What no text change can fix: the video's length or size."""
     dur, lim, out = clip.get('duration') or 0, LIMITS[platform], []
-    if platform == 'instagram':
+    long = clip.get('kind') == 'long'
+    if platform == 'instagram' and long:
+        out.append('A long video does not go to Instagram (only Reels, up to 15 min): post a short teaser there.')
+    elif platform == 'facebook' and long:
+        if dur > lim['long_max']:
+            out.append(f'{fmt(dur)} long; a Facebook video can be at most 4 hours.')
+        if (clip.get('size') or 0) > lim['long_mb'] * 1024 * 1024:
+            out.append('File is over 10 GB, the most Facebook takes.')
+    elif platform == 'instagram':
         if dur and not lim['min'] <= dur <= lim['max']:
             out.append(f'{fmt(dur)} long; Instagram Reels must be 3 s to 15 min.')
         if (clip.get('size') or 0) > lim['mb'] * 1024 * 1024:
@@ -62,7 +71,7 @@ def check(platform, title, body, clip, own=True, channel=None):
             err.append(f'Description is {n} bytes; YouTube allows {lim["desc_bytes"]} (Hindi letters take 3 each).')
         if any(ch in (title or '') + (body or '') for ch in '<>'):
             err.append('YouTube does not allow the characters < and >.')
-        if dur > lim['short_max']:
+        if dur > lim['short_max'] and clip.get('kind') != 'long':
             warn.append(f'{fmt(dur)} long: over 3 minutes, so it becomes a normal video, not a Short.')
     elif platform == 'instagram':
         if len(body or '') > lim['caption']:

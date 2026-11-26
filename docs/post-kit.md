@@ -52,7 +52,23 @@ ClipKaro writes it to `output/<project>/post.json` after editing. Then
 | `file` | The finished clip, relative to the folder of `post.json` (or a full path). |
 | `title`, `caption` | Used when `text` is missing for a platform. |
 | `note` | Shown above the clip, for example a deep clip's honesty note. |
-| `text` | What each platform gets. Any part may be left out. |
+| `text` | What each platform gets. Any part may be left out. `text.youtube.tags` (a list) become the video's YouTube tags (0.11). |
+| `kind` | 0.11: `"long"` = a long video (EditKaro): a normal YouTube video (its link is `watch?v=`, no Shorts warning) and a normal Facebook **Page video** (up to 4 hours and 10 GB, not a Reel); never Instagram. |
+| `platforms` | 0.11: only these platforms get a post, for example `["youtube", "facebook"]`. Left out: all three. |
+| `after` | 0.11: `{"clip": 1, "platform": "youtube"}`: this clip goes out **after** that post. `{youtube_link}` in its text becomes that video's link (`https://youtu.be/…`), it waits until that video is uploaded, and its time moves to at least 15 minutes after the video's. Used for EditKaro's Instagram teaser. |
+
+**A long video and its teaser (EditKaro, 0.11)**
+
+```json
+{"postkit": 1, "made_by": "EditKaro 0.13", "project": "ramayana-demo", "title": "Ramayana review",
+ "clips": [
+   {"id": 1, "kind": "long", "platforms": ["youtube", "facebook"], "file": "ramayana-demo-upload.mp4",
+    "title": "Ramayana (2026) review: …",
+    "text": {"youtube": {"title": "…", "description": "…\n\n0:00 …", "tags": ["ramayana", "review"]},
+             "facebook": {"caption": "…"}}},
+   {"id": 2, "platforms": ["instagram"], "after": {"clip": 1, "platform": "youtube"}, "file": "teaser.mp4",
+    "title": "Teaser", "text": {"instagram": {"caption": "… Full video on YouTube: {youtube_link}"}}}]}
+```
 
 **When `text` is missing for a platform**
 

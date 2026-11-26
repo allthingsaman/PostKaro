@@ -26,6 +26,10 @@ PostKaro on Windows and use them yourself.</p>
 - **Fix a clip by clicking.** The **Studio** (with ClipKaro v2.10 or newer) moves a clip's start or end,
   cuts a part out, adds a moment, fixes a caption word, changes the framing, adds or switches off emojis and
   sounds, and makes only that clip again. No commands, no Claude.
+- **Long videos too (0.11, with EditKaro).** A finished long video goes to YouTube as a normal video (with its
+  chapters and tags) and to your Facebook Page as a normal Page video. Instagram gets a short vertical **teaser**
+  instead, with "full video on YouTube" and the link: PostKaro fills in the link and posts the teaser only after the
+  YouTube video is public.
 - **It warns, it never blocks.** It warns before a login runs out, and when a clip comes from someone
   else's video (copyright). You decide.
 - **Everything stays on your laptop.** There's no PostKaro server and no outside posting service. Your
@@ -217,6 +221,11 @@ it's the same clip. Under that you see the posted title or caption, and where it
 | YouTube | **Yes.** PostKaro uploads it right away as private, and YouTube makes it public at its time. | No |
 | Facebook Page | **Yes.** PostKaro uploads it right away, and Facebook publishes it at its time (10 minutes to 29 days ahead). | No |
 | Instagram | **No.** Instagram can't schedule. PostKaro uploads it up to a day before, then publishes it at its time. | **Yes** |
+
+**A long video and its teaser (0.11):** the long video uploads to YouTube right away (private until its time), so
+its link is known at once; the Instagram teaser waits for that upload, puts the link where its caption says
+`{youtube_link}`, and goes out at least 15 minutes after the YouTube video's time (PostKaro moves it if you picked an
+earlier time). Facebook takes a long video as a normal Page video (up to 4 hours, 10 GB), not as a Reel.
 
 If the laptop was off at an Instagram post's time, PostKaro asks you what to do (the post shows as
 **Missed**). If you'd rather it posts by itself when the laptop is back on, change "Instagram, if this
