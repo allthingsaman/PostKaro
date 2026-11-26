@@ -7,6 +7,9 @@
 **Post your clips to YouTube Shorts, Instagram Reels and your Facebook Page, from your own laptop.**
 ClipKaro makes the clips. PostKaro posts them. It also works with any ClipKaro project folder.
 
+> 💡 **Use it smartly:** [BE-SMART-USER.md](BE-SMART-USER.md) shows the right times for each situation, the
+> platforms' daily limits, and the fixes you can make here without using any of your Claude plan.
+
 <p align="center">
   <a href="https://youtu.be/Dlq4z26w1QM"><img src="https://img.youtube.com/vi/Dlq4z26w1QM/maxresdefault.jpg" alt="Watch the video guide on YouTube: I Built an AI That Clips Your GTA 6 Stream While You're Live (Windows Setup + Installation)" width="640"></a>
 </p>

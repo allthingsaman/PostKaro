@@ -1,0 +1,97 @@
+# Be a smart user: PostKaro
+
+How to post more with less effort: the right way in, the right times, the platforms' limits, and fixes that need
+no Claude at all.
+
+**PostKaro uses none of your Claude plan.** It runs on your laptop; its page, its Studio and its posting are all
+plain code. So the smartest habit of all: **do small fixes here, not in Claude.**
+
+---
+
+## 1. The right way in
+
+| You have | Do this |
+|---|---|
+| Clips from ClipKaro | Click the **"Post them"** link ClipKaro gives at the end (or paste the project folder into **Add a video** on the Post page). |
+| A finished long video from EditKaro | Click the **"Post it"** link EditKaro gives after "post it": the long video for YouTube and your Facebook Page, the vertical teaser for Instagram. |
+| A live stream being clipped | Nothing: ClipKaro's live clipping posts every clip everywhere by itself, at once. |
+| Any other clips | Write a `post.json` ([docs/post-kit.md](docs/post-kit.md)) and open it. |
+
+Adding the same project again is safe: your changes on the page stay, new clips are added.
+
+---
+
+## 2. Pick the times smartly
+
+| Your situation | Use | Why |
+|---|---|---|
+| A few clips, post today | Leave the time empty → **Schedule** | Each goes live as soon as the platform has processed it. |
+| One clip right now | **Post now** on that clip | Straight away, whatever time it had. |
+| A normal video's clips, over the week | **Plan for me** | The best clips first, at your usual times, a few a day (set "Clips per day" and "Usual times" once on the Accounts page). |
+| Many clips (a long stream) | **Spread over** (for example 2 days) | Even gaps, clip #1 first. |
+| You already have clips scheduled | **Spread over** → **After my last post** | The new video carries on where the last one ends, at the same pace. |
+| A long video and its teaser (EditKaro) | Pick the long video's time; the teaser follows | PostKaro holds the teaser until the YouTube video is up, writes its link in, and posts it 15 minutes after the video. |
+
+**Instagram needs the laptop on** at the post's time (Instagram can't schedule; PostKaro presses publish).
+YouTube and Facebook go live by themselves, laptop off or not. Away at that time? On the Accounts page set
+"Instagram, if this computer was off" to **"Post it when the computer is back on"**.
+
+---
+
+## 3. Stay inside the platforms' limits
+
+| Platform | Limit | Smart move |
+|---|---|---|
+| YouTube | **100 uploads a day** per Google app, and PostKaro uploads every YouTube post the moment you press Schedule | Scheduling more than 100 YouTube clips at once goes over it, however far apart their times are: schedule big batches in parts, a day apart. |
+| Instagram | **About 100 posts a day**, at most 5 hashtags, Reels up to 15 minutes / 300 MB | Over 100 clips? Spread them over 2 days or more (PostKaro warns, and counts what's already scheduled on that account). A long video goes as a **teaser**, not whole. |
+| Facebook | **30 Reels a day**, Reels 3-90 seconds | Longer clips go only as a normal Page video (EditKaro's long videos do this by themselves); long ClipKaro clips start with Facebook unticked. |
+| YouTube Shorts | Up to 3 minutes | A longer clip becomes a normal video (PostKaro tells you). |
+
+---
+
+## 4. Fix things without Claude (no usage)
+
+| You want | Do it in PostKaro |
+|---|---|
+| A different title or caption | Type it in the platform's box (the counter turns red when too long). |
+| A clip on fewer platforms | Its platform switch; or **Platforms for all clips** at the top. |
+| A different thumbnail | Pause on a frame → **Use this frame**, or **Upload image** (Instagram takes only a frame). |
+| A clip to start or end on another word, a caption word fixed, other framing, an emoji or sound off, a part cut out, a moment added, a B-roll piece off | **Fix** → the **Studio** → **Make the clip again** (about a minute; ClipKaro's code, no Claude). **Undo last change** if you don't like it. |
+| A clip gone | The bin icon (it waits under **Removed clips**; **Restore** brings it back). |
+
+Ask Claude only for what needs judgement: new clips, a new edit, new posting texts.
+
+---
+
+## 5. Set it up once, then forget it
+
+- **My channels** (Accounts page): your own channel names, so your clips get no copyright warning.
+- **Default accounts:** with several channels or Pages, make the usual one the default; pick another per post only
+  when needed.
+- **YouTube visibility → Unlisted** for a quiet test of a new setup; back to Public after.
+- **Tell subscribers** and **"Full video" link** on or off as you like.
+- **Logins:** Instagram's lasts about 60 days. PostKaro warns 7 days and 1 day before: press **Reconnect** then,
+  not after posts fail.
+- **Starts at login:** PostKaro's helper runs in the background, so scheduled posts go out even when the page is
+  closed.
+
+---
+
+## 6. Learn from your numbers
+
+The **Posted** page shows each post's views, how much people watched, shares and likes, read 1, 3, 7 and 28 days
+after it went live. ClipKaro uses them to learn which clips work on your channels (`python run.py learn` in
+ClipKaro). Give PostKaro the extra permissions the Posted page asks for once: more numbers, better learning.
+
+---
+
+## 7. Don't
+
+- **Don't move or delete a clip's file before its posts are live**: PostKaro uploads from that file ("Video file not
+  found"). Clean up in ClipKaro or EditKaro after posting.
+- **Don't press Schedule twice**: once is enough; the Queue shows what's waiting.
+- **Don't edit an uploaded Instagram post's text at the last minute** unless needed: Instagram can't change it, so
+  PostKaro uploads it again.
+
+More: [README.md](README.md) (every page and button), [docs/connect-accounts.md](docs/connect-accounts.md)
+(the one-time setup), [docs/post-kit.md](docs/post-kit.md) (for other apps).
