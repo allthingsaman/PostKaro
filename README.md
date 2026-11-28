@@ -74,6 +74,38 @@ Linux: the same as Mac, with `python3` instead of `python3.13`.
   choose **Always Allow**.
 - Thumbnails use ffmpeg, the same one ClipKaro uses. PostKaro finds it by itself.
 
+### How PostKaro keeps running (start at login, shutdown, restart)
+
+You set it up **once**. After that PostKaro **starts by itself every time you log in** to your computer, and it
+runs in the background whether the page is open or not. `install.py` registers it with your system's own
+"start at login" feature (it runs `python3 run.py service on` for you; on Windows the commands here start with `python`):
+
+| System | What gets registered | At login | If it crashes |
+|---|---|---|---|
+| **Linux** | A user service: `~/.config/systemd/user/postkaro.service` | Starts with your desktop session | Starts again after 10 seconds |
+| **Mac** | A launch agent: `~/Library/LaunchAgents/com.postkaro.helper.plist` (macOS shows "Background Items Added") | Starts at login | Starts again by itself |
+| **Windows** | A "PostKaro" entry for your user in Windows' start-at-login list (no window, no admin rights) | Starts at login | Not by itself: `python run.py open` starts it again |
+
+**Shutting down loses nothing.** PostKaro stops with the computer and starts fresh at your next login. What
+carries over is saved on disk: the queue and history (its database), your settings, and your logins (in your
+computer's password store). At login it reads them and carries on:
+- A post whose time passed while the computer was off shows as **Missed**, or **catch-up** sends it in its turn.
+- An upload cut off by the shutdown goes back to **Scheduled** and uploads again.
+
+**The page link doesn't start PostKaro.** The page at `http://127.0.0.1:8765` comes from PostKaro running in the
+background since you logged in; the browser only shows it. Close the browser and PostKaro keeps posting. The plain
+link works because your first visit, with the key in the link, left a cookie that lasts a year. If you ever see
+"Open PostKaro with its link", run `python3 run.py open` once.
+
+**What it can't do:**
+- **Run while the computer is off, asleep, or at the login screen.** It runs only while you're logged in.
+  YouTube and Facebook posts that are already uploaded still go live at their time, because those platforms
+  publish them. Instagram needs PostKaro running at the moment of posting (see *Catch up on missed posts*).
+- **Pick up an update by itself.** After `git pull`, restart it: `python3 run.py service off`, then
+  `python3 run.py service on` (Linux and Mac; on Windows, log out and back in). Then reload the page.
+
+To check it any time: `python3 run.py status` shows "starts at login: yes" and whether it's running.
+
 **Then connect your accounts** on the **Accounts** page. Follow
 **[docs/connect-accounts.md](docs/connect-accounts.md)** step by step. It takes about 30–45 minutes,
 and you only do it once.
@@ -266,6 +298,8 @@ then one per gap, oldest first, so a video's clips keep their #1, #2 order:
 | **Login failed** on the Accounts page | The login no longer works. | Press **Reconnect**, then **Retry** on the failed posts. |
 | A dark warning about "not one of your channels" | The clip comes from someone else's video. It may get a copyright claim or less reach. | Your choice. Add your own channels under **My channels** on the Accounts page, so their videos get no warning. |
 | **Video file not found** | The clip's video file was moved or deleted. | Put the file back, or add the video again. |
+| The page link doesn't open (`127.0.0.1:8765` can't be reached) | PostKaro isn't running: it was switched off, it crashed (on Windows it doesn't restart by itself), or you installed with `--no-service`. | Run `python3 run.py open` in the PostKaro folder (on Windows, `python`). `python3 run.py status` says whether it starts at login; `python3 run.py service on` switches that on. To see an error, run `python3 run.py serve`. |
+| The page looks old after an update | PostKaro still runs the old version. | Restart it (see *How PostKaro keeps running*), then reload the page. |
 
 Short hiccups, like a dropped internet connection, are tried again by themselves after 1, 5 and 15
 minutes. If a post still fails after that, press **Retry**.

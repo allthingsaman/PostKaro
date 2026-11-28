@@ -80,8 +80,13 @@ Ask Claude only for what needs judgement: new clips, a new edit, new posting tex
 - **Tell subscribers** and **"Full video" link** on or off as you like.
 - **Logins:** Instagram's lasts about 60 days. PostKaro warns 7 days and 1 day before: press **Reconnect** then,
   not after posts fail.
-- **Starts at login:** PostKaro's helper runs in the background, so scheduled posts go out even when the page is
-  closed.
+- **Starts at login:** set up once by `install.py`, PostKaro starts by itself every time you log in (Windows, Mac
+  and Linux) and runs in the background, so scheduled posts go out even when the page is closed. Opening the page
+  link doesn't start it; it's already running. Shutting down loses nothing: the queue, settings and logins are saved,
+  and it carries on at your next login (missed Instagram posts: use catch-up). It can't post while the computer is
+  off, asleep or at the login screen. After an update (`git pull`), restart it once: `python3 run.py service off`,
+  then `python3 run.py service on` (Windows: log out and back in). The README's *How PostKaro keeps running* has the
+  details.
 
 ---
 

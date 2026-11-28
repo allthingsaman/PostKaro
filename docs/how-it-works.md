@@ -18,6 +18,8 @@ postkaro/
   settings.py            the user's defaults (settings.json), local time helpers
   paths.py               data and config folders, app.json (port + page key)
   service.py             start at login (systemd user service / Windows Run key / macOS LaunchAgent)
+  catchup.py             catch up: the missed posts one by one, a gap apart, while the computer is on (0.12)
+  igcopy.py              a lighter copy of a big clip for Instagram (0.12.1)
   notify.py              desktop notifications without extra packages
   platforms/
     base.py              what a platform plug-in does: check, upload, poll, publish, update, cancel
@@ -85,6 +87,44 @@ at a time, so two big uploads never run together.
   that is waiting for its time makes it upload again.
 - `worker.touch_cover` sets it when the video is ready, and again if the thumbnail changes before the post
   goes live. A problem never stops a post: it becomes a note on the post (shown in amber).
+
+## Starting at login, shutdowns and restarts (`service.py`)
+
+PostKaro is one background program (`run.py serve`: the web server, plus the worker and stats threads that
+`server.lifespan` starts). It is set up once and then starts at every login; it does not run across a shutdown.
+
+**Set up once:** `install.py` ends with `run.py service on` (`service.install()`), unless `--no-service`.
+- **Linux:** writes `~/.config/systemd/user/postkaro.service` (`ExecStart=.venv/bin/python run.py serve`,
+  `Restart=on-failure`, `RestartSec=10`, `After=`/`PartOf=`/`WantedBy=graphical-session.target`, or
+  `default.target` when no graphical session is active), then `daemon-reload` and `enable --now`. It starts with
+  the desktop session, after the keyring is unlocked. No lingering, so it doesn't run at the login screen.
+  Logs: `journalctl --user -u postkaro`.
+- **macOS:** writes the LaunchAgent `~/Library/LaunchAgents/com.postkaro.helper.plist` (`RunAtLoad`,
+  `KeepAlive` `{SuccessfulExit: false}`: it starts again after a crash) and `launchctl bootstrap`s it. Logs:
+  `~/Library/Logs/postkaro/`.
+- **Windows:** a `PostKaro` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  (`.venv\Scripts\pythonw.exe run.py serve`: no console window, no admin rights), and `start_background()` starts
+  it at once. Nothing restarts it after a crash; `run.py open` does.
+
+**`run.py open`** (`service.start_background()`): if `/health` doesn't answer, it starts PostKaro (Linux
+`systemctl --user start`, macOS `launchctl kickstart`, otherwise a detached process logging to `postkaro.log` in
+the data folder), then opens the page link with the key. The page itself never starts PostKaro; the browser only
+talks to the running program at `127.0.0.1:<port>`.
+
+**`run.py service off`** (`service.uninstall()`): Linux `disable --now` (stops it) and removes the unit; macOS
+`launchctl bootout` (stops it) and removes the plist; Windows removes the Run value only (the running process
+goes on until logout). So `service off` then `service on` restarts it on Linux and macOS.
+
+**Across a shutdown nothing is lost,** because everything lives on disk: the database (queue, history, states),
+`settings.json` (including catch up's state) and the logins (`vault.py`). At the next start the worker carries on:
+- a post left in `uploading` by the shutdown goes back to `scheduled` and uploads again;
+- a scheduled post whose time passed while the computer was off becomes `missed` (or goes out at once if the
+  "late" setting says so), and catch up, if it is on, sends it in its turn.
+
+**Updates:** files under `web/` reach the page on a normal reload (`server.asset_version()` puts the files'
+modification time in their `?v=`). Python changes need a restart: `service off` then `service on`, or on Linux
+`systemctl --user restart postkaro`. Restart when the Queue page shows nothing Uploading or Processing; an upload
+cut off by the restart just starts again.
 
 ## Logins
 
