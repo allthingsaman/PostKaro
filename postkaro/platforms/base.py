@@ -16,6 +16,19 @@ class PlatformError(Exception):
         self.retry, self.login, self.patient = retry, login, patient
 
 
+def network_reason(e):
+    """Why a call to a platform never got an answer, in plain words (requests' exceptions are named, not
+    imported, so a stand-in requests module works too). Anything else: the first line of its message."""
+    names = {c.__name__ for c in type(e).__mro__}
+    if names & {'Timeout', 'ReadTimeout', 'ConnectTimeout', 'TimeoutError'}:
+        return 'no answer in time; the internet or the platform is slow'
+    if 'SSLError' in names:
+        return 'the secure connection failed'
+    if 'ConnectionError' in names:
+        return 'no connection; check the internet'
+    return str(e).split('\n')[0][:120]
+
+
 class Platform:
     name = ''
     remote_schedule = True             # True: the platform makes the post live at its time by itself

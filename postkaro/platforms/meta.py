@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from .. import db, vault
-from .base import Platform, PlatformError
+from .base import Platform, PlatformError, network_reason
 
 VERSION = 'v27.0'
 GRAPH = f'https://graph.facebook.com/{VERSION}'
@@ -50,7 +50,7 @@ def _call(method, url, **kw):
     try:
         r = requests.request(method, url, timeout=TIMEOUT, **kw)
     except requests.RequestException as e:
-        raise PlatformError(f'Could not reach Meta ({str(e)[:150]}).', retry=True)
+        raise PlatformError(f'Could not reach Meta ({network_reason(e)}).', retry=True)
     try:
         j = r.json()
     except ValueError:

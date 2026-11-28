@@ -100,7 +100,8 @@ function initials(name) {
   return ((w[0] || '?')[0] + (w.length > 1 ? w[1][0] : '')).toUpperCase();
 }
 function thumb(src) {
-  return `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
+  // no still frame (the clip's file is gone): the same empty box as a video without clips, not a hole
+  return `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'thumb'}))">`;
 }
 function tagCount(text) {
   return (String(text || '').match(/(^|[^\w#])#[^\s#.,!?;:()\[\]{}"'।]+/g) || []).length;
@@ -232,6 +233,13 @@ const ROUTES = [
   [/^#\/posted$/, 'posted', postedPage], [/^#\/accounts$/, 'accounts', accountsPage],
   [/^#\/studio$/, 'studio', studioHome], [/^#\/studio\/(\d+)$/, 'studio', studioClip],
 ];
+function showTab() {                                    // a very narrow window scrolls the tabs: keep this one in view
+  const strip = $('.tabs'), cur = $('.tabs [aria-current]');
+  if (cur && strip.scrollWidth > strip.clientWidth) cur.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+document.fonts.ready.then(showTab);                     // the tabs only get their real width once the font is in
+addEventListener('resize', debounce(showTab, 150));
+
 async function route() {
   clearInterval(timer);
   const h = location.hash || '#/';
@@ -241,6 +249,7 @@ async function route() {
     $$('[data-nav]').forEach(a => {
       if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    showTab();
     try { await fn(...m.slice(1)); } catch (e) {
       $('#main').innerHTML = `<div class="notice warn">${icon('circle-alert')}<span>${esc(e.message)}</span></div>`;
     }
@@ -864,27 +873,42 @@ $('#main').addEventListener('click', async e => {
 
 // ---------------------------------------------------------------- Posted
 
-let postedFilter = 'all';
+const POSTED_PAGE = 300;
+const fmtCount = v => v.toLocaleString('en-IN');
+let postedFilter = 'all', postedLimit = POSTED_PAGE;
 async function postedPage() {
-  const [list, gaps] = await Promise.all([api('/posted'), api('/numbers/gaps').catch(() => [])]);
-  const n = s => list.filter(p => p.state === s).length;
-  const shown = postedFilter === 'all' ? list : list.filter(p => p.state === postedFilter);
-  const seg = [['all', 'All', list.length], ['live', 'Live', n('live')], ['failed', 'Failed', n('failed')],
-               ['cancelled', 'Cancelled', n('cancelled')]];
+  const [r, gaps] = await Promise.all([api(`/posted?show=${postedFilter}&limit=${postedLimit}`),
+                                       api('/numbers/gaps').catch(() => [])]);
+  const {posts: shown, counts, total} = r;                // counts cover every post, not only the page shown
+  const all = counts.live + counts.failed + counts.cancelled;
+  const seg = [['all', 'All', all], ['live', 'Live', counts.live], ['failed', 'Failed', counts.failed],
+               ['cancelled', 'Cancelled', counts.cancelled]];
+  const rest = total - shown.length;
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Posted</h1><p class="lead">Everything PostKaro sent, newest first.</p></div>
-      ${list.length ? `<div class="seg" role="group" aria-label="Show">${seg.map(([k, label, c]) =>
-        `<button type="button" data-filter="${k}" aria-pressed="${postedFilter === k}">${label} <span class="faint num">${c}</span></button>`).join('')}</div>` : ''}</div>
+      ${all ? `<div class="seg" role="group" aria-label="Show">${seg.map(([k, label, c]) =>
+        `<button type="button" data-filter="${k}" aria-pressed="${postedFilter === k}">${label} <span class="faint num">${fmtCount(c)}</span></button>`).join('')}</div>` : ''}</div>
     ${gaps.filter(g => g.fix !== 'later').map(g => `<div class="notice">${icon('info')}<span><b>${NAMES[g.platform]}</b>: no ${esc(g.what)} yet.
       ${g.fix === 'enable' ? `Turn on the <a class="link" href="${esc(g.link)}" target="_blank" rel="noopener">YouTube Analytics API</a> in your Google project
         (one click: Enable), then press <b>Reconnect</b> on YouTube in <a class="link" href="#/accounts">Accounts</a> once.`
       : `Press <b>Reconnect</b> on ${NAMES[g.platform]} in <a class="link" href="#/accounts">Accounts</a> and allow everything: PostKaro asks to read your posts' numbers (read only).`}
       Until then it shows likes and comments.</span></div>`).join('')}
-    ${shown.length ? `<div class="list posted">${QHEAD}${shown.map(p => qRow(p, whenText(p.posted || p.updated))).join('')}</div>`
+    ${shown.length ? `<div class="list posted">${QHEAD}${shown.map(p => qRow(p, whenText(p.posted || p.updated))).join('')}</div>
+      ${rest > 0 ? `<div class="more"><p class="muted">Showing the newest <span class="num">${fmtCount(shown.length)}</span>
+        of <span class="num">${fmtCount(total)}</span>.</p>
+        <button type="button" class="btn" id="posted-more">Show ${fmtCount(Math.min(POSTED_PAGE, rest))} more</button></div>` : ''}`
       : `<div class="empty">
-          <h2>${list.length ? 'Nothing here' : 'Nothing posted yet'}</h2>
-          <p>${list.length ? 'No posts match this filter.' : 'Live posts and their links show up here, with anything that failed.'}</p></div>`}`;
-  $$('[data-filter]').forEach(b => b.onclick = () => { postedFilter = b.dataset.filter; postedPage(); });
+          <h2>${all ? 'Nothing here' : 'Nothing posted yet'}</h2>
+          <p>${all ? 'No posts match this filter.' : 'Live posts and their links show up here, with anything that failed.'}</p></div>`}`;
+  $$('[data-filter]').forEach(b => b.onclick = () => { postedFilter = b.dataset.filter; postedLimit = POSTED_PAGE; postedPage(); });
+  const more = $('#posted-more');
+  if (more) more.onclick = async () => {
+    const had = shown.length;
+    postedLimit += POSTED_PAGE;
+    more.classList.add('is-loading');
+    await postedPage();
+    $$('.posted .q-row:not(.qhead) .info a')[had]?.focus();   // the button is redrawn: focus goes to the first new post
+  };
 }
 
 // ---------------------------------------------------------------- Accounts
@@ -1090,12 +1114,12 @@ async function studioHome() {
       <p class="lead">Fix a finished clip by clicking: move its start or end, correct a caption word, change the
         framing, switch an emoji or a sound off. Only that clip is made again; your posts keep their texts.</p></div></div>
     ${list.length ? list.map(b => `
-      <section class="section studio-video">
+      <section class="section studio-group">
         <div class="section-head"><h2>${esc(b.title)} <span class="count-label">${b.clips.length}</span></h2>
           <a class="link" href="#/post/${b.id}">Posts</a></div>
         <div class="studio-grid">${b.clips.map(c => `
           <a class="studio-tile" href="#/studio/${c.id}">
-            <img class="studio-thumb" src="${c.thumb}" alt="" loading="lazy">
+            <img class="studio-thumb" src="${c.thumb}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'studio-thumb'}))">
             <span class="studio-tile-text"><span class="num">#${c.no}</span> ${esc(c.title)}<small class="num">${fmtDur(c.duration)}</small></span>
           </a>`).join('')}</div>
       </section>`).join('')

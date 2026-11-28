@@ -535,14 +535,30 @@ def queue(request, body):
     return listing((*db.ACTIVE, 'missed'), "COALESCE(p.when_utc, '0'), p.id")
 
 
+POSTED_SHOW = {'all': db.DONE, 'live': ('live',), 'failed': ('failed',), 'cancelled': ('cancelled',)}
+
+
 def posted(request, body):
-    out = listing(db.DONE, 'p.updated DESC')
+    """Done posts, newest first. ?show=all|live|failed|cancelled, ?limit= how many (a page is 300).
+    -> {posts, counts: {live, failed, cancelled} over every post, total: how many match ?show}"""
+    states = POSTED_SHOW.get(request.query_params.get('show', 'all'))
+    if not states:
+        raise ApiError('Unknown filter.')
+    try:
+        limit = max(1, min(int(request.query_params.get('limit', 300)), 5000))
+    except ValueError:
+        raise ApiError('The limit must be a number.')
+    out = listing(states, 'p.updated DESC', limit)
     for v in out:                                  # how a live post did (0.10): its best reading
         if v['state'] == 'live':
             b = stats.best(stats.readings(v['id']))
             if b:
                 v['numbers'] = {**stats.numbers(b['data']), 'age_days': b['age_days']}
-    return out
+    n = {r['state']: r['n'] for r in db.rows(       # the same joins as listing(), so the counts match the list
+        f"SELECT p.state, COUNT(*) n FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
+        f"WHERE p.state IN ({','.join('?' * len(db.DONE))}) GROUP BY p.state", db.DONE)}
+    counts = {s: n.get(s, 0) for s in db.DONE}
+    return {'posts': out, 'counts': counts, 'total': sum(counts[s] for s in states)}
 
 
 def numbers_gaps(request, body):
@@ -671,6 +687,13 @@ def account_action(request, body):
 
 # ---------- page, media, health ----------
 
+def asset_version():
+    """The ?v= on the page's styles and scripts: it changes whenever one of those files changes, so a browser
+    never keeps an old style.css or app.js after an update (the version number alone stays the same)."""
+    newest = max((int(f.stat().st_mtime) for f in paths.WEB.iterdir() if f.suffix in ('.css', '.js')), default=0)
+    return f'{__version__}-{newest}'
+
+
 async def index(request: Request):
     if not host_ok(request):
         return Response('wrong host', 403)
@@ -681,7 +704,7 @@ async def index(request: Request):
         return HTMLResponse(page_msg('Open PostKaro with its link. In a terminal, in the PostKaro folder: '
                                      'python run.py open', paths.base_url()), 401)
     html = (paths.WEB / 'index.html').read_text(encoding='utf-8').replace('{{KEY}}', key()) \
-        .replace('{{VERSION}}', __version__)
+        .replace('{{VERSION}}', asset_version())
     r = HTMLResponse(html, headers={'Cache-Control': 'no-store'})
     r.set_cookie('pk', key(), httponly=True, samesite='strict', max_age=3600 * 24 * 365)
     if request.query_params.get('k'):                # drop the key from the address bar (the #/page stays)

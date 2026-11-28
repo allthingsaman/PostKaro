@@ -7,4 +7,4 @@ __pycache__/
 logins.key
 app.json
 # a design tool's working files (screenshots, before/after pages)
-.hallmark/
+.designkaro/

@@ -634,6 +634,7 @@ class TestServer(Base):
         self.assertEqual(self.c.get('/api/state').status_code, 200)
         page = self.c.get('/')
         self.assertIn(self.key, page.text)                         # the page carries the key for its calls
+        self.assertIn(f'app.js?v={self.server.asset_version()}', page.text)   # a changed file gets a new address
         self.assertEqual(self.c.post('/api/import', json={'path': 'x'}).status_code, 401)    # no header
         r = self.c.post('/api/import', json={'path': 'x'}, headers={**self.h, 'Origin': 'https://evil.example'})
         self.assertEqual(r.status_code, 401)
@@ -672,6 +673,23 @@ class TestServer(Base):
         r = self.c.get(f'/media/clip/{cid}', headers={'Range': 'bytes=0-99'})
         self.assertEqual(r.status_code, 206)
         self.assertEqual(len(r.content), 100)
+
+    def test_posted_counts_cover_every_post(self):
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        ids = [r['id'] for r in db.rows('SELECT id FROM posts ORDER BY id')]
+        for pid, st in zip(ids, ('live', 'live', 'failed', 'cancelled')):
+            db.update_post(pid, state=st)
+        r = self.c.get('/api/posted?limit=1').json()              # one shown, the counts still cover all four
+        self.assertEqual(len(r['posts']), 1)
+        self.assertEqual(r['counts'], {'live': 2, 'failed': 1, 'cancelled': 1})
+        self.assertEqual(r['total'], 4)
+        f = self.c.get('/api/posted?show=failed').json()
+        self.assertEqual([p['state'] for p in f['posts']], ['failed'])
+        self.assertEqual(f['total'], 1)
+        self.assertEqual(self.c.get('/api/posted?show=nope').status_code, 400)
+        self.assertEqual(self.c.get('/api/posted?limit=x').status_code, 400)
 
     def test_edit_after_upload_reuploads(self):
         self.c.cookies.set('pk', self.key)
@@ -971,6 +989,19 @@ class TestMetaUploadErrors(unittest.TestCase):
         finally:
             meta._http = old
         return cm.exception
+
+    def test_network_failure_in_plain_words(self):
+        from postkaro.platforms.base import network_reason
+
+        class ConnectionError(Exception):                       # named like requests' own, as the helper reads names
+            pass
+
+        class ReadTimeout(Exception):
+            pass
+        raw = "HTTPSConnectionPool(host='graph.facebook.com', port=443): Max retries exceeded with url: /v21.0/x"
+        self.assertEqual(network_reason(ConnectionError(raw)), 'no connection; check the internet')
+        self.assertIn('in time', network_reason(ReadTimeout()))
+        self.assertEqual(network_reason(ValueError('first line\nsecond')), 'first line')
 
     def test_upload_server_answer_is_read(self):
         e = self.run_with([(400, {'debug_info': {'retriable': False, 'type': 'ProcessingFailedError',

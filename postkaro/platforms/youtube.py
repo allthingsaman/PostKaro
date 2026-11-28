@@ -13,7 +13,7 @@ import time
 from datetime import timedelta
 
 from .. import db, settings, vault
-from .base import Platform, PlatformError
+from .base import Platform, PlatformError, network_reason
 
 SCOPES = ['https://www.googleapis.com/auth/youtube',
           'https://www.googleapis.com/auth/yt-analytics.readonly']   # 0.10: read-only numbers (watched %, shares)
@@ -101,7 +101,7 @@ def _creds(account):
         except RefreshError as e:
             raise PlatformError(f'The YouTube login no longer works ({_short(e)}).', login=True)
         except Exception as e:
-            raise PlatformError(f'Could not reach Google ({_short(e)}).', retry=True)
+            raise PlatformError(f'Could not reach Google ({network_reason(e)}).', retry=True)
         vault.put(f"youtube:{account['account_id']}", json.loads(creds.to_json()))
     return creds
 
@@ -149,7 +149,7 @@ def _err(e):
         if status >= 500 or status == 429:
             return PlatformError(f'YouTube is busy ({status}).', retry=True)
         return PlatformError(f'YouTube said: {reason or status} {_short(e)}')
-    return PlatformError(f'Could not reach YouTube ({_short(e)}).', retry=True)
+    return PlatformError(f'Could not reach YouTube ({network_reason(e)}).', retry=True)
 
 
 ANALYTICS = ('views,engagedViews,averageViewDuration,averageViewPercentage,shares,likes,comments,subscribersGained')

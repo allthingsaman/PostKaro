@@ -102,7 +102,8 @@ live, like "under 1 hour" or "about 3 days". It turns red if the time has alread
 **5. Press Schedule.** The blue button says how many posts it will schedule. Press it **once**.
 
 **6. Watch it go.** The **Queue** page shows what's waiting. The **Posted** page shows the links to
-your live posts.
+your live posts: the newest 300 first, with **Show more** at the bottom for the rest. Its All, Live, Failed
+and Cancelled counts cover every post.
 
 ## Picking the times
 
