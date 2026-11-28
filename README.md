@@ -239,13 +239,13 @@ computer was off" on the Accounts page.
 ### Catch up on missed posts (0.12)
 
 When posts missed their time, the Queue shows a dark bar at the top: **"N posts missed their time"**. Pick a
-gap (**One every** 15 minutes to 6 hours) and press **Start catch-up**. PostKaro then sends the missed posts
-one at a time, oldest first, so a video's clips keep their #1, #2 order:
+gap (**One every** 15 minutes to 6 hours) and press **Start catch-up**. PostKaro sends the first one right away,
+then one per gap, oldest first, so a video's clips keep their #1, #2 order:
 
 - **Only while this computer is on.** When it's off, nothing happens and nothing is missed again. When you
   turn it back on, PostKaro carries on by itself; you don't press Start again.
-- **One at a time per Instagram account.** The next one waits for the last one to be live. If Meta's upload
-  server acts up (error 1363008), PostKaro keeps trying that post, and the next one waits for it.
+- **On time (0.12.1).** The next one goes one gap after the last one started. A post that Meta's upload
+  server drops (error 1363008) tries again by itself on its own times and doesn't hold up the next.
 - **It keeps the gap** from your own scheduled posts on that account, and stays under Instagram's 100 posts a
   day.
 - **YouTube and Facebook** missed posts get real times at once, one gap apart, because those platforms post
@@ -260,7 +260,7 @@ one at a time, oldest first, so a video's clips keep their #1, #2 order:
 
 | What you see | What it means | What to do |
 |---|---|---|
-| An Instagram post says "Instagram's upload server could not store the video" | Instagram's upload server was too slow (Meta error 1363008). It's on Meta's side, not yours. | Nothing. PostKaro tries again by itself after 1, 2, 5, 15, 30, 60 and 120 minutes, and the error says when the next try is. |
+| An Instagram post says "Instagram's upload server could not store the video" | Meta's server didn't store the video within its ~32-second limit (Meta error 1363008). It's slower with big files and at Meta's busy hours; mornings are best. It's on Meta's side, not yours. | Nothing. Since 0.12.1 PostKaro sends clips over 20 MB as a lighter copy and uploads in pieces, both of which help. It tries again by itself after 1, 2, 5, 15, 30, 60 and 120 minutes, and the error says when the next try is. |
 | A YouTube post says "used up today's YouTube allowance" | Your Google app can upload 100 videos a day. | Press **Retry** after YouTube's daily reset: midnight in California (1:30 pm in India). The post keeps its time. |
 | **Reconnect soon** on the Accounts page | A login is about to run out (Instagram's lasts about 60 days). PostKaro also sends a notification 7 days and 1 day before. | Press **Reconnect** on that account. |
 | **Login failed** on the Accounts page | The login no longer works. | Press **Reconnect**, then **Retry** on the failed posts. |

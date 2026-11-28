@@ -16,7 +16,7 @@ HOME = tempfile.mkdtemp(prefix='postkaro-test-')
 os.environ.update(POSTKARO_HOME=HOME, POSTKARO_VAULT='file', POSTKARO_NO_NOTIFY='1')
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from postkaro import catchup, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker  # noqa: E402
+from postkaro import catchup, covers, db, igcopy, kit, paths, planner, rules, settings, stats, studio, vault, worker  # noqa: E402
 from postkaro import platforms  # noqa: E402
 from postkaro.platforms.base import Platform, PlatformError  # noqa: E402
 
@@ -435,17 +435,39 @@ class TestCatchUp(Base):
         self.tick(later + timedelta(minutes=60))
         self.assertEqual(self.states(ids)[2], 'processing')
 
-    def test_a_post_waiting_for_meta_holds_the_line(self):
+    def test_a_retrying_post_does_not_hold_up_the_next(self):
+        """0.12.1: #1 keeps failing at Meta and retries on its own times; #2 still goes one gap later."""
         ids, t = self.missed_posts(), self.NOW
-        self.fakes['instagram'].fail_upload = [PlatformError("Meta's upload server", retry=True, patient=True)]
+        ig, tries = self.fakes['instagram'], []
+        plain = ig.upload
+
+        def upload(post, account, progress):                                       # only #1 fails, 4 times
+            if post['id'] == ids[0] and len(tries) < 4:
+                tries.append(1)
+                raise PlatformError("Meta's upload server", retry=True, patient=True)
+            return plain(post, account, progress)
+        ig.upload = upload
         catchup.start(15, t)
         self.tick(t)
         self.assertEqual(self.states(ids)[:2], ['scheduled', 'missed'])            # #1 tries again in 1 minute
-        self.tick(t + timedelta(minutes=20))                                       # the gap has passed, but
-        self.assertEqual(self.states(ids)[:2], ['processing', 'missed'])           # #2 waits for #1
-        self.tick(t + timedelta(minutes=20, seconds=20))
-        self.tick(t + timedelta(minutes=21))
-        self.assertEqual(self.states(ids)[:2], ['live', 'processing'])
+        self.tick(t + timedelta(minutes=1))                                        # fails again (next: 2 minutes)
+        self.tick(t + timedelta(minutes=15))                                       # #1 fails a 3rd time and
+        self.assertEqual(self.states(ids)[:2], ['scheduled', 'processing'])        # #2 goes on time anyway
+        self.assertEqual(db.post(ids[0])['attempts'], 3)
+        v = catchup.view(t + timedelta(minutes=15, seconds=5))
+        self.assertEqual([p['no'] for p in v['sending']], [1, 2])                  # both shown on the bar
+        self.tick(t + timedelta(minutes=20))                                       # #1's 4th try fails too
+        self.tick(t + timedelta(minutes=35))                                       # #1 goes through; #3 on time
+        self.tick(t + timedelta(minutes=35, seconds=20))
+        self.assertEqual(self.states(ids), ['live', 'live', 'live'])
+
+    def test_the_first_goes_at_once_even_while_another_post_goes_out(self):
+        ids, t = self.missed_posts(), self.NOW
+        db.update_post(ids[2], state='scheduled', when_utc=None, next_try=db.iso(t + timedelta(minutes=30)),
+                       error="Meta's upload server")                               # sent with Post now, retrying
+        catchup.start(60, t)
+        self.tick(t)
+        self.assertEqual(self.states(ids)[0], 'processing')
 
     def test_keeps_the_gap_from_the_owners_own_posts(self):
         ids, t = self.missed_posts(), self.NOW
@@ -1035,10 +1057,10 @@ class TestCovers(Base):
     def test_instagram_gets_the_frame(self):
         from postkaro.platforms import meta
         sent = {}
-        saved = (meta._call, meta._user, meta._rupload)
+        saved = (meta._call, meta._user, meta._rupload_pieces)
         meta._call = lambda method, url, **kw: sent.update(kw.get('data') or {}) or {'id': 'C1', 'uri': 'https://x'}
         meta._user = lambda account: {'token': 't'}
-        meta._rupload = lambda *a: {'success': True}
+        meta._rupload_pieces = lambda *a: {'success': True}
         try:
             post = {'body': 'cap', 'clip': {'file': 'x.mp4', 'cover_kind': 'frame', 'cover_ms': 2500}}
             r = meta.Instagram().upload(post, {'account_id': 'IG1'}, lambda f: None)
@@ -1050,7 +1072,7 @@ class TestCovers(Base):
             self.assertNotIn('thumb_offset', sent)
             self.assertIn('only use a frame', r['note'])
         finally:
-            meta._call, meta._user, meta._rupload = saved
+            meta._call, meta._user, meta._rupload_pieces = saved
 
     def test_server_cover_actions(self):
         from starlette.testclient import TestClient
@@ -1133,6 +1155,49 @@ class TestMetaUploadErrors(unittest.TestCase):
         self.assertIn('in time', network_reason(ReadTimeout()))
         self.assertEqual(network_reason(ValueError('first line\nsecond')), 'first line')
 
+    def test_instagram_uploads_in_pieces(self):
+        """0.12.1: 4 MB pieces with their offsets; Meta answers 206 until the last piece."""
+        vault.put('meta-user:U1', {'token': 't'})
+        folder = Path(tempfile.mkdtemp(prefix='pk-ig-'))
+        clip = folder / 'clip.mp4'
+        piece = 4 * 1024 * 1024
+        clip.write_bytes(b'\1' * (2 * piece + 1000))
+        partial = (206, {'debug_info': {'retriable': True, 'type': 'PartialRequestError',
+                                        'message': 'Partial request (did not match length of file)'}})
+        answers = [(200, {'id': 'C1', 'uri': 'https://rupload.facebook.com/ig-api-upload/v27.0/C1'}), partial, partial,
+                   (200, {'success': True, 'message': 'Upload Successful.'})]
+        sent = []
+        from postkaro.platforms import meta
+        req = self.fake(answers)
+        plain = req.request
+
+        def request(method, url, **kw):
+            if 'rupload' in url:
+                sent.append((kw['headers']['offset'], kw['headers']['file_size'], len(kw['data'])))
+            return plain(method, url, **kw)
+        req.request = request
+        old, meta._http = meta._http, lambda: req
+        try:
+            r = meta.Instagram().upload({'body': 'caption', 'clip': {'file': str(clip)}},
+                                        {'account_id': 'IG1', 'extra': {'meta_user': 'U1'}}, lambda f: None)
+        finally:
+            meta._http = old
+            shutil.rmtree(folder, ignore_errors=True)
+        size = str(2 * piece + 1000)
+        self.assertEqual(sent, [('0', size, piece), (str(piece), size, piece), (str(2 * piece), size, 1000)])
+        self.assertEqual(r['id'], 'C1')
+
+    def test_a_last_piece_still_partial_is_a_failure(self):
+        folder = Path(tempfile.mkdtemp(prefix='pk-ig-'))
+        clip = folder / 'clip.mp4'
+        clip.write_bytes(b'\1' * 100)
+        e = self.run_with([(206, {'debug_info': {'retriable': True, 'type': 'PartialRequestError',
+                                                 'message': 'Partial request'}})],
+                          lambda meta: meta._rupload_pieces('https://rupload.facebook.com/x', 't', str(clip), lambda f: None))
+        shutil.rmtree(folder, ignore_errors=True)
+        self.assertTrue(e.retry)
+        self.assertIn('Partial request', str(e))
+
     def test_upload_server_answer_is_read(self):
         e = self.run_with([(400, {'debug_info': {'retriable': False, 'type': 'ProcessingFailedError',
                                                  'message': 'Request processing failed'}})],
@@ -1156,6 +1221,47 @@ class TestMetaUploadErrors(unittest.TestCase):
         self.assertTrue(e.retry and e.patient)
         self.assertIn('1363008', str(e))
         shutil.rmtree(clip.parent, ignore_errors=True)
+
+
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg')
+class TestInstagramCopy(unittest.TestCase):
+    """0.12.1: a clip over 20 MB goes to Instagram as a lighter copy (igcopy.py)."""
+
+    def setUp(self):
+        reset_db()
+        self.tmp = Path(tempfile.mkdtemp(prefix='pk-copy-'))
+        self.src = self.tmp / 'big.mp4'                   # 3 s of busy 1080x1920 at 20 Mbit/s: about 7 MB
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30',
+                        '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '3', '-c:v', 'libx264', '-preset', 'ultrafast',
+                        '-b:v', '20M', '-c:a', 'aac', '-shortest', str(self.src)], check=True)
+        self.old = igcopy.LIGHT_OVER
+        igcopy.LIGHT_OVER = 1_000_000                     # so this small test clip counts as big
+
+    def tearDown(self):
+        igcopy.LIGHT_OVER = self.old
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_a_big_clip_gets_a_lighter_copy_then_it_is_removed(self):
+        clip = {'id': 7, 'file': str(self.src), 'duration': 3}
+        path, note = igcopy.file_for(clip)
+        self.assertNotEqual(path, str(self.src))
+        self.assertLess(os.path.getsize(path), os.path.getsize(self.src))
+        self.assertIn('lighter copy', note)
+        self.assertEqual(igcopy.file_for(clip)[0], path)          # made once, then reused
+        igcopy.done(clip)
+        self.assertFalse(os.path.exists(path))
+
+    def test_small_clips_and_the_switch_keep_the_original(self):
+        igcopy.LIGHT_OVER = self.old
+        self.assertEqual(igcopy.file_for({'id': 7, 'file': str(self.src)}), (str(self.src), None))
+        igcopy.LIGHT_OVER = 1_000_000
+        settings.save({'ig_light': False})
+        self.assertEqual(igcopy.file_for({'id': 7, 'file': str(self.src)}), (str(self.src), None))
+
+    def test_bitrate_stays_between_the_bounds(self):
+        self.assertEqual(igcopy.video_kbps(16_000_000, 52), igcopy.MIN_KBPS)   # a long clip: no lower than this
+        self.assertEqual(igcopy.video_kbps(16_000_000, 10), igcopy.MAX_KBPS)   # a short one: no higher than this
+        self.assertTrue(igcopy.MIN_KBPS < igcopy.video_kbps(16_000_000, 28) < igcopy.MAX_KBPS)
 
 
 @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg')

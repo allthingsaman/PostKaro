@@ -22,10 +22,11 @@ DEFAULTS = {
     'youtube_full_video_line': True,  # add "Full video: <link>" to YouTube descriptions
     'late': 'ask',                   # Instagram when the laptop was off at posting time: ask / post
     'late_grace_min': 15,            # minutes late that still count as on time
+    'ig_light': True,                # 0.12.1: clips over 20 MB go to Instagram as a lighter copy (igcopy.py)
     # 0.12 catch up (catchup.py): post the missed posts one every gap_min minutes while this computer is on.
-    # started: when it was switched on; failed: catch-up posts that failed since; last: per account, when it
-    # started the last one; current: per account, the post it is sending
-    'catchup': {'on': False, 'gap_min': 60, 'started': None, 'failed': 0, 'last': {}, 'current': {}},
+    # started: when it was switched on; last: per account, when it started the last one; posts: the posts it
+    # sent since it was switched on (0.12.0 had current, one per account, and failed, a count)
+    'catchup': {'on': False, 'gap_min': 60, 'started': None, 'last': {}, 'posts': [], 'current': {}, 'failed': 0},
 }
 _lock = threading.RLock()            # the page and the worker both save: one at a time
 

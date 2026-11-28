@@ -872,8 +872,8 @@ function catchupBar(c) {
   if (!c.on) {
     return `<section class="catchup" aria-labelledby="cu-title">
       <div class="cu-text"><h2 id="cu-title">${c.missed} post${c.missed === 1 ? '' : 's'} missed ${c.missed === 1 ? 'its' : 'their'} time</h2>
-        <p>PostKaro can only post to Instagram while this computer is on. Catch-up sends them one at a time, oldest first,
-          whenever this computer is on, and carries on by itself after a restart.</p></div>
+        <p>PostKaro can only post to Instagram while this computer is on. Catch-up sends the first right away, then one
+          per gap, oldest first, whenever this computer is on, and carries on by itself after a restart.</p></div>
       <div class="cu-controls">${gap}
         <button type="button" class="btn btn-cu" id="cu-start">${icon('play', 15)}Start catch-up</button>
         <button type="button" class="btn-link" id="cu-skip">Skip all</button></div>
@@ -881,21 +881,20 @@ function catchupBar(c) {
   }
   const at = t => t <= S.now ? 'in a moment' : `about ${dayLabel(t) === 'Today' ? t.slice(11, 16) : whenText(t)}`;
   const lines = c.sending.map(p => p.error
-    ? `#${p.no} ${esc(p.title)} is going out: ${esc(p.error)}`
+    ? `#${p.no} ${esc(p.title)} tries again by itself: ${esc(p.error)}`
     : `Sending #${p.no} ${esc(p.title)} now.`);
   for (const a of c.accounts) {
     const who = c.accounts.length > 1 ? `${esc(a.name || 'Instagram')}: ` : '';
     const next = `#${a.next.no} ${esc(a.next.title)}`;
     lines.push(who + ({
-      busy: `Next: ${next}, once the one going out now is live (${at(a.at)} at the earliest).`,
-      other: `Next: ${next}, once the post going out now is live.`,
       limit: `Next: ${next}. Instagram allows about 100 posts a day on one account, so it waits for the count to drop.`,
       account: `${next} and the rest wait: this Instagram account isn't connected. Connect it on the Accounts page.`,
     }[a.why] || `Next: ${next}, ${at(a.at)}.`));
   }
   return `<section class="catchup on" aria-labelledby="cu-title">
-    <div class="cu-text"><h2 id="cu-title">${c.left ? `Catching up: ${c.left} left` : 'Catching up: the last one is going out'}</h2>
-      <p>One every ${gapLabel(c.gap_min)} while this computer is on. When it is off, nothing is missed: it carries on later.</p>
+    <div class="cu-text"><h2 id="cu-title">${c.left ? `Catching up: ${c.left} left` : 'Catching up: the last ones are going out'}</h2>
+      <p>One every ${gapLabel(c.gap_min)} while this computer is on. A post Meta's upload server drops tries again by
+        itself and doesn't hold up the next. When the computer is off, nothing is missed: it carries on later.</p>
       ${lines.map(l => `<p class="cu-line">${l}</p>`).join('')}</div>
     <div class="cu-controls">${gap}
       <button type="button" class="btn" id="cu-pause">${icon('pause', 15)}Pause</button></div>
@@ -1095,6 +1094,8 @@ async function accountsPage() {
           <div class="ctl"><label class="switch"><input type="checkbox" name="youtube_notify_subscribers" ${s.youtube_notify_subscribers ? 'checked' : ''} aria-label="Tell subscribers"><span class="track"></span></label></div></div>
         <div class="set-row"><div><span class="label">“Full video” link</span><div class="desc">Add “Full video: link” to new YouTube descriptions.</div></div>
           <div class="ctl"><label class="switch"><input type="checkbox" name="youtube_full_video_line" ${s.youtube_full_video_line ? 'checked' : ''} aria-label="Add the full video link"><span class="track"></span></label></div></div>
+        <div class="set-row"><div><span class="label">Instagram: lighter copy of big clips</span><div class="desc">Clips over 20 MB go to Instagram as a copy of about 16 MB. Meta's upload server often drops big files; Instagram makes every Reel smaller anyway. YouTube and Facebook always get the original.</div></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" name="ig_light" ${s.ig_light !== false ? 'checked' : ''} aria-label="Send Instagram a lighter copy of big clips"><span class="track"></span></label></div></div>
         <div class="set-row"><div><label class="label" for="s-late">Instagram, if this computer was off</label><div class="desc">Instagram can't schedule by itself, so PostKaro publishes at the time.</div></div>
           <div class="ctl"><select id="s-late" class="select" name="late">${opt('ask', s.late, 'Ask me')}${opt('post', s.late, 'Post it when the computer is back on')}</select></div></div>
         <div class="set-foot"><button class="btn btn-primary" id="sets-save">Save changes</button></div>
@@ -1152,6 +1153,7 @@ function wireAccounts() {
       youtube_visibility: f.get('youtube_visibility'), youtube_category: f.get('youtube_category'),
       youtube_notify_subscribers: f.get('youtube_notify_subscribers') === 'on',
       youtube_full_video_line: f.get('youtube_full_video_line') === 'on', late: f.get('late'),
+      ig_light: f.get('ig_light') === 'on',
     };
     try { await busy($('#sets-save'), () => api('/settings', 'PUT', body)); toast('Saved.', 'ok'); loadState(); }
     catch (err) { toast(err.message, 'bad'); }

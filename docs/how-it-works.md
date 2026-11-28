@@ -48,9 +48,12 @@ at a time, so two big uploads never run together.
   - At the time, the worker calls `media_publish`.
   - If the laptop was off at the time, the post becomes `missed`, or goes out at once if the "late"
     setting says so.
+  - **Uploads go in 4 MB pieces** (`_rupload_pieces`, 0.12.1): Meta answers 206 for each piece and stores the
+    video when the last one arrives; only that storing has to fit in Meta's ~32 s limit (error 1363008 when it
+    doesn't). Clips over 20 MB go as a lighter copy of about 16 MB (`igcopy.py`, settings `ig_light`).
   - **Catch up** (`catchup.py`, 0.12): with catch up on, the worker sends the missed posts at the start of each
-    round, one at a time per Instagram account, oldest first. The next one starts at least the gap after the
-    last one started, never while that one is still going out (a post retrying for Meta holds the line), never
+    round, oldest first: on each Instagram account the first at once, then each next one a gap after the last one
+    started (0.12.1: also while an earlier one is still retrying; it keeps retrying on its own times), never
     inside the gap of the owner's own scheduled posts on that account, and under 100 posts in 24 hours. A missed
     post whose upload is under 23 hours old is published without a new upload. YouTube and Facebook missed posts
     get real times one gap apart at once. Its state is `settings.json` → `catchup`; settings are written whole

@@ -37,8 +37,12 @@ YouTube and Facebook go live by themselves, laptop off or not. Away at that time
 "Instagram, if this computer was off" to **"Post it when the computer is back on"**.
 
 **Many posts missed?** Don't press Post now on each one. On the Queue page, pick **One every** (1 hour is a good
-start) and press **Start catch-up**. PostKaro sends them one at a time whenever the laptop is on, and carries on
-by itself after a restart.
+start) and press **Start catch-up**. PostKaro sends the first right away, then one per gap whenever the laptop is
+on, and carries on by itself after a restart.
+
+**Instagram's upload server has good and bad hours.** "Could not store the video" (Meta error 1363008) is Meta's
+server running out of time. It fails least in the morning (8-10 am IST) and most around 1 pm, 5 pm and 10 pm.
+PostKaro retries by itself, but if you pick Instagram times, mornings go through best.
 
 ---
 

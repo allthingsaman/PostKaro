@@ -16,7 +16,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from .. import db, vault
+from .. import db, igcopy, vault
 from .base import Platform, PlatformError, network_reason
 
 VERSION = 'v27.0'
@@ -246,6 +246,37 @@ class _Reader:
         self.f.close()
 
 
+PIECE = 4 * 1024 * 1024         # Instagram uploads go in pieces of this size (0.12.1)
+
+
+def _rupload_pieces(url, token, path, progress):
+    """The file in PIECE-sized requests, each with its `offset`: Meta answers 206 "Partial request" for each one
+    and stores the video when the last arrives. A one-request upload has to send the whole file and have Meta
+    store it inside Meta's ~32 s limit; in pieces, only the storing has to fit. A piece that hits a network
+    error is sent once more (Meta keeps the pieces it already has)."""
+    size = os.path.getsize(path)
+    off, j = 0, {}
+    with open(path, 'rb') as f:
+        while off < size:
+            f.seek(off)
+            data = f.read(PIECE)
+            for attempt in (1, 2):
+                try:
+                    j = _call('POST', url, data=data, headers={'Authorization': f'OAuth {token}', 'offset': str(off),
+                                                               'file_size': str(size)})
+                    break
+                except PlatformError as e:
+                    if attempt == 2 or not e.retry or 'Could not reach' not in str(e):
+                        raise
+            off += len(data)
+            progress(off / size if size else 1.0)
+    if j.get('debug_info') or j.get('success') is False:         # the last answer must be "Upload Successful"
+        d = j.get('debug_info') or {}
+        raise PlatformError(f"The upload to Meta did not finish ({d.get('message') or j.get('message', '')}).",
+                            retry=True)
+    return j
+
+
 def _rupload(url, token, path, progress):
     reader = _Reader(path, progress)
     try:
@@ -310,21 +341,27 @@ class Instagram(Platform):
             data['thumb_offset'] = str(int(clip['cover_ms']))          # the chosen frame becomes the cover
         elif clip.get('cover_kind') == 'image':
             note = 'Instagram can only use a frame from the video as its cover, so it picked its own.'
+        path, lighter = igcopy.file_for(clip)                          # 0.12.1: a big clip goes as a lighter copy
         c = _call('POST', f"/{account['account_id']}/media", data=data)
         uri = c.get('uri') or f"https://rupload.facebook.com/ig-api-upload/{VERSION}/{c['id']}"
         try:
-            _rupload(uri, token, clip['file'], progress)
+            _rupload_pieces(uri, token, path, progress)
         except PlatformError as e:
             raise self._upload_problem(c['id'], token, e) from None
-        return {'id': c['id'], 'note': note}
+        igcopy.done(clip)
+        return {'id': c['id'], 'note': ' '.join(n for n in (lighter, note) if n) or None}
 
     def _upload_problem(self, cid, token, e):
         """The upload server refused the file: the upload's own status says why. Each retry starts a new upload.
-        Meta error 1363008 ("File not found" while storing it) comes and goes on Meta's side: their server gives a
-        video about 30 s to be stored and drops it after that, so bigger files fail more when it is slow (tested
-        2026-11-16: 1.3-16 MB mostly went through in 10-28 s, 39.5 MB failed 6 of 6 at 35 s; the same failure came
-        with and without Content-Type, and for a video_url fetched from the Page's own Facebook copy). The owner
-        chose to keep sending the full-quality file (no lighter Instagram copy), retried quickly then patiently."""
+        Meta error 1363008 ("OIL Error[FILE_NOT_FOUND]") is Meta's server not storing the video within about 32 s of
+        the request that completes the upload. Storing takes longer the bigger the file and much longer at Meta's
+        busy hours (on this account: 08-10 h IST failed 18-24%, 13 h, 17 h and 22 h IST 78-100%). Tested 2026-11-16:
+        1.3-16 MB mostly went through in 10-28 s, 39.5 MB failed 6 of 6 at 35 s; the same with and without
+        Content-Type and for a video_url fetched from the Page's own Facebook copy. Tested 2026-11-28 at 22 h IST:
+        every failed request ended at 32.4-33.4 s, one-request uploads failed down to 9 MB, uploads in 4 MB pieces
+        went through at 16-17 MB (the last piece answered after 22-30 s), 56 MB failed either way. Since 0.12.1:
+        uploads in pieces (_rupload_pieces) and a lighter copy over 20 MB (igcopy.py), retried quickly, then
+        patiently at spread-out times."""
         try:
             up = (_call('GET', f'/{cid}', params={'fields': 'video_status', 'access_token': token})
                   .get('video_status') or {}).get('uploading_phase') or {}
