@@ -48,6 +48,13 @@ at a time, so two big uploads never run together.
   - At the time, the worker calls `media_publish`.
   - If the laptop was off at the time, the post becomes `missed`, or goes out at once if the "late"
     setting says so.
+  - **Catch up** (`catchup.py`, 0.12): with catch up on, the worker sends the missed posts at the start of each
+    round, one at a time per Instagram account, oldest first. The next one starts at least the gap after the
+    last one started, never while that one is still going out (a post retrying for Meta holds the line), never
+    inside the gap of the owner's own scheduled posts on that account, and under 100 posts in 24 hours. A missed
+    post whose upload is under 23 hours old is published without a new upload. YouTube and Facebook missed posts
+    get real times one gap apart at once. Its state is `settings.json` → `catchup`; settings are written whole
+    and swapped in, so the page and the worker never read half a file.
 
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.
@@ -184,9 +191,10 @@ The real platform calls can only be tested with real accounts (docs/connect-acco
 - **What each colour means:**
   - indigo: the main button on a page, the default account, anything live, and the Queue board;
   - light buttons with a dark border: every other button;
-  - ochre: something that needs you soon (a login running out); a light row on the Queue board: a
-    missed post;
-  - a dark bar with an ochre sign: a warning to read, such as "this video is not from your channel";
+  - ochre: something that needs you soon (a login running out, the Queue count when posts were missed, the
+    Start catch-up button); a light row on the Queue board: a missed post;
+  - a dark bar with an ochre sign: a warning to read, such as "this video is not from your channel"; the
+    catch-up bar on the Queue is one too;
   - red: failed.
   - YouTube, Instagram and Facebook each keep their own colour, only in their small square marks.
 - **Assets are kept in the repo**, so the page never loads anything from the internet:

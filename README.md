@@ -214,6 +214,7 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
 - **Back to drafts:** puts a failed or cancelled post back on the Post page. There you can change its
   text, time or channel, and schedule it again.
 - **Post now / New time / Skip:** for a missed post. Post it at once, give it a new time, or let it go.
+- **Catch up (0.12):** for many missed posts at once. See *Catch up on missed posts* below.
 
 The Queue shows each post as **"#N Short title"**. The same #N on YouTube, Instagram and Facebook means
 it's the same clip. Under that you see the posted title or caption, and where it goes ("to …").
@@ -234,6 +235,26 @@ earlier time). Facebook takes a long video as a normal Page video (up to 4 hours
 If the laptop was off at an Instagram post's time, PostKaro asks you what to do (the post shows as
 **Missed**). If you'd rather it posts by itself when the laptop is back on, change "Instagram, if this
 computer was off" on the Accounts page.
+
+### Catch up on missed posts (0.12)
+
+When posts missed their time, the Queue shows a dark bar at the top: **"N posts missed their time"**. Pick a
+gap (**One every** 15 minutes to 6 hours) and press **Start catch-up**. PostKaro then sends the missed posts
+one at a time, oldest first, so a video's clips keep their #1, #2 order:
+
+- **Only while this computer is on.** When it's off, nothing happens and nothing is missed again. When you
+  turn it back on, PostKaro carries on by itself; you don't press Start again.
+- **One at a time per Instagram account.** The next one waits for the last one to be live. If Meta's upload
+  server acts up (error 1363008), PostKaro keeps trying that post, and the next one waits for it.
+- **It keeps the gap** from your own scheduled posts on that account, and stays under Instagram's 100 posts a
+  day.
+- **YouTube and Facebook** missed posts get real times at once, one gap apart, because those platforms post
+  by themselves.
+- The bar says what's going out and what's next. **Pause** stops it (a post already going out finishes), and
+  changing **One every** while it runs takes effect for the next post. When none are left, it switches itself
+  off and tells you in a notification.
+- **Skip all** moves every missed post to the Posted page as Cancelled. **Back to drafts** brings any of them
+  back.
 
 ## When something goes wrong
 

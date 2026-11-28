@@ -226,6 +226,8 @@ async function loadState() {
   }).join('');
   const n = ['scheduled', 'uploading', 'processing', 'waiting', 'publishing', 'missed'].reduce((t, k) => t + (S.counts[k] || 0), 0);
   $('#qcount').textContent = n || '';
+  $('#qcount').classList.toggle('warn', !!S.counts.missed);          // ochre on ink: some missed their time
+  $('#qcount').setAttribute('aria-label', S.counts.missed ? `posts waiting, ${S.counts.missed} missed` : 'posts waiting');
 }
 
 const ROUTES = [
@@ -807,28 +809,105 @@ function pvShow() {
 
 // ---------------------------------------------------------------- Queue
 
+const MISSED_SHOWN = 5;                  // the missed posts fold up after these; "Show the other N" opens them
+let queueAllMissed = false;
 async function queuePage() {
-  const list = await api('/queue');
+  const [list] = await Promise.all([api('/queue'), loadState()]);   // the catch-up bar reads S.catchup
+  const missed = list.filter(p => p.state === 'missed');
   const groups = [];
-  for (const p of list) {
+  for (const p of list.filter(p => p.state !== 'missed')) {
     const d = p.when ? dayLabel(p.when) : 'Now';
     if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
     groups[groups.length - 1].items.push(p);
   }
+  const shown = queueAllMissed ? missed : missed.slice(0, MISSED_SHOWN);
+  const missedDay = missed.length ? `<section class="board-day board-missed"><h2 class="board-date">Missed
+      <span class="count-label">${missed.length}</span></h2>
+      <div class="list">${shown.map(p => qRow(p, whenText(p.when))).join('')}</div>
+      ${missed.length > MISSED_SHOWN ? `<button type="button" class="btn btn-sm board-more" id="q-more"
+        aria-expanded="${queueAllMissed}">${queueAllMissed ? 'Show fewer' : `Show the other ${missed.length - MISSED_SHOWN}`}</button>` : ''}
+    </section>` : '';
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Queue</h1>
       <p class="lead">Posts waiting for their time. YouTube and Facebook go live by themselves; Instagram needs this
         computer on at its time.</p></div></div>
-    ${groups.length ? `<div class="board">${QHEAD}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
-      <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}</div>`
+    ${catchupBar(S.catchup)}
+    ${groups.length || missed.length ? `<div class="board">${QHEAD}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
+      <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}${missedDay}</div>`
       : `<div class="empty"><h2>Nothing waiting</h2>
           <p>Scheduled posts show up here until they go live.</p>
           <a class="btn" href="#/">${icon('arrow-left', 14)}Go to Post</a></div>`}`;
-  timer = setInterval(async () => {
-    if (location.hash === '#/queue' && !$('#modal').open && !$('#main').contains(document.activeElement)) {
-      await loadState(); queuePage();
-    }
+  $('#q-more')?.addEventListener('click', () => { queueAllMissed = !queueAllMissed; queuePage(); });
+  $('#cu-start')?.addEventListener('click', e => catchupStart(e.currentTarget));
+  $('#cu-gap')?.addEventListener('change', () => { if (S.catchup?.on) catchupStart(null); });
+  $('#cu-pause')?.addEventListener('click', async e => {
+    try {
+      await busy(e.currentTarget, () => api('/catchup/pause', 'POST', {}));
+      toast('Catch-up paused. A post already going out still finishes.', 'ok');
+    } catch (err) { toast(err.message, 'bad'); }
+    queuePage();
+  });
+  $('#cu-skip')?.addEventListener('click', async () => {
+    const n = S.catchup?.missed || 0;
+    if (!await confirmDialog({title: `Skip all ${n} missed post${n === 1 ? '' : 's'}?`, ok: 'Skip all', danger: true,
+      body: 'They move to the Posted page as Cancelled. From there, Back to drafts brings any of them back.'})) return;
+    try { const r = await api('/catchup/skip', 'POST', {}); toast(`Skipped ${r.skipped}.`, 'ok'); }
+    catch (err) { toast(err.message, 'bad'); }
+    queuePage();
+  });
+  // one refresh timer for the Queue: the refresh below redraws the Queue, and without this every redraw
+  // started one more timer, doubling them every 8 seconds until the tab froze
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (location.hash === '#/queue' && !$('#modal').open && !$('#main').contains(document.activeElement)) queuePage();
   }, 8000);
+}
+
+// ---- catch up (0.12): the missed posts one at a time, a gap apart, while this computer is on
+const gapLabel = m => m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`;
+function catchupBar(c) {
+  if (!c || (!c.missed && !c.on)) return '';
+  const gap = `<label class="cu-gap"><span>One every</span><select class="select" id="cu-gap">${c.gaps.map(m =>
+    `<option value="${m}" ${m === c.gap_min ? 'selected' : ''}>${gapLabel(m)}</option>`).join('')}</select></label>`;
+  if (!c.on) {
+    return `<section class="catchup" aria-labelledby="cu-title">
+      <div class="cu-text"><h2 id="cu-title">${c.missed} post${c.missed === 1 ? '' : 's'} missed ${c.missed === 1 ? 'its' : 'their'} time</h2>
+        <p>PostKaro can only post to Instagram while this computer is on. Catch-up sends them one at a time, oldest first,
+          whenever this computer is on, and carries on by itself after a restart.</p></div>
+      <div class="cu-controls">${gap}
+        <button type="button" class="btn btn-cu" id="cu-start">${icon('play', 15)}Start catch-up</button>
+        <button type="button" class="btn-link" id="cu-skip">Skip all</button></div>
+    </section>`;
+  }
+  const at = t => t <= S.now ? 'in a moment' : `about ${dayLabel(t) === 'Today' ? t.slice(11, 16) : whenText(t)}`;
+  const lines = c.sending.map(p => p.error
+    ? `#${p.no} ${esc(p.title)} is going out: ${esc(p.error)}`
+    : `Sending #${p.no} ${esc(p.title)} now.`);
+  for (const a of c.accounts) {
+    const who = c.accounts.length > 1 ? `${esc(a.name || 'Instagram')}: ` : '';
+    const next = `#${a.next.no} ${esc(a.next.title)}`;
+    lines.push(who + ({
+      busy: `Next: ${next}, once the one going out now is live (${at(a.at)} at the earliest).`,
+      other: `Next: ${next}, once the post going out now is live.`,
+      limit: `Next: ${next}. Instagram allows about 100 posts a day on one account, so it waits for the count to drop.`,
+      account: `${next} and the rest wait: this Instagram account isn't connected. Connect it on the Accounts page.`,
+    }[a.why] || `Next: ${next}, ${at(a.at)}.`));
+  }
+  return `<section class="catchup on" aria-labelledby="cu-title">
+    <div class="cu-text"><h2 id="cu-title">${c.left ? `Catching up: ${c.left} left` : 'Catching up: the last one is going out'}</h2>
+      <p>One every ${gapLabel(c.gap_min)} while this computer is on. When it is off, nothing is missed: it carries on later.</p>
+      ${lines.map(l => `<p class="cu-line">${l}</p>`).join('')}</div>
+    <div class="cu-controls">${gap}
+      <button type="button" class="btn" id="cu-pause">${icon('pause', 15)}Pause</button></div>
+  </section>`;
+}
+async function catchupStart(btn) {
+  const gap = Number($('#cu-gap').value), was = S.catchup?.on;
+  try {
+    await busy(btn, () => api('/catchup', 'POST', {gap_min: gap}));
+    toast(was ? `Now one every ${gapLabel(gap)}.` : `Catch-up started: one every ${gapLabel(gap)} while this computer is on.`, 'ok');
+  } catch (e) { toast(e.message, 'bad'); }
+  queuePage();
 }
 
 const QHEAD = '<div class="q-row qhead" aria-hidden="true"><span class="time">Time</span><span class="thumb-col"></span>' +

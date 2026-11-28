@@ -36,6 +36,10 @@ Adding the same project again is safe: your changes on the page stay, new clips 
 YouTube and Facebook go live by themselves, laptop off or not. Away at that time? On the Accounts page set
 "Instagram, if this computer was off" to **"Post it when the computer is back on"**.
 
+**Many posts missed?** Don't press Post now on each one. On the Queue page, pick **One every** (1 hour is a good
+start) and press **Start catch-up**. PostKaro sends them one at a time whenever the laptop is on, and carries on
+by itself after a restart.
+
 ---
 
 ## 3. Stay inside the platforms' limits

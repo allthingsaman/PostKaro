@@ -16,7 +16,7 @@ HOME = tempfile.mkdtemp(prefix='postkaro-test-')
 os.environ.update(POSTKARO_HOME=HOME, POSTKARO_VAULT='file', POSTKARO_NO_NOTIFY='1')
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from postkaro import covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker  # noqa: E402
+from postkaro import catchup, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker  # noqa: E402
 from postkaro import platforms  # noqa: E402
 from postkaro.platforms.base import Platform, PlatformError  # noqa: E402
 
@@ -373,6 +373,121 @@ class TestNumbers(Base):
         self.assertEqual(youtube.analytics_problem(Exception('insufficient authentication scopes'))['fix'], 'reconnect')
 
 
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+class TestCatchUp(Base):
+    """0.12: the missed posts go out one at a time, a gap apart, whenever the computer is on."""
+    NOW = datetime(2026, 11, 11, 10, 0, tzinfo=UTC)
+
+    def missed_posts(self, platform='instagram', n=3):
+        """n clips whose posts on `platform` missed their times (oldest first: #1, #2, ...)."""
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp, durations=tuple(5 + i for i in range(n))))
+        ids = []
+        for i in range(1, n + 1):
+            p = db.one('SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.platform=? AND c.no=?',
+                       (platform, i))
+            db.update_post(p['id'], state='missed', when_utc=db.iso(self.NOW - timedelta(hours=10 - i)))
+            ids.append(p['id'])
+        return ids
+
+    def tick(self, now):
+        for f in self.fakes.values():
+            f.now = now
+        worker.tick(now)
+
+    def states(self, ids):
+        return [db.post(i)['state'] for i in ids]
+
+    def test_one_at_a_time_a_gap_apart_then_off(self):
+        ids, t = self.missed_posts(), self.NOW
+        catchup.start(60, t)
+        self.tick(t)
+        self.assertEqual(self.states(ids), ['processing', 'missed', 'missed'])     # #1 first, alone
+        self.tick(t + timedelta(seconds=20))
+        self.assertEqual(self.states(ids), ['live', 'missed', 'missed'])
+        v = catchup.view(t + timedelta(seconds=30))
+        self.assertEqual((v['on'], v['left'], v['accounts'][0]['next']['no']), (True, 2, 2))
+        self.tick(t + timedelta(minutes=30))
+        self.assertEqual(self.states(ids)[1], 'missed')                            # not before the gap
+        self.tick(t + timedelta(minutes=60))
+        self.assertEqual(self.states(ids)[1], 'processing')
+        self.tick(t + timedelta(minutes=60, seconds=20))
+        self.tick(t + timedelta(minutes=120))
+        self.tick(t + timedelta(minutes=120, seconds=20))
+        self.assertEqual(self.states(ids), ['live', 'live', 'live'])
+        uploads = [c[1] for c in self.fakes['instagram'].calls if c[0] == 'upload']
+        self.assertEqual(uploads, ids)                                             # in their old order
+        self.assertTrue(settings.load()['catchup']['on'])                          # the last one counts until done
+        self.tick(t + timedelta(minutes=121))
+        self.assertFalse(settings.load()['catchup']['on'])                         # caught up: off by itself
+
+    def test_computer_off_then_on_sends_one_not_all(self):
+        ids, t = self.missed_posts(), self.NOW
+        catchup.start(60, t)
+        self.tick(t)
+        self.tick(t + timedelta(seconds=20))
+        later = t + timedelta(hours=5)                                             # off for 5 hours
+        self.tick(later)
+        self.assertEqual(self.states(ids), ['live', 'processing', 'missed'])
+        self.tick(later + timedelta(seconds=20))
+        self.tick(later + timedelta(minutes=30))
+        self.assertEqual(self.states(ids)[2], 'missed')                            # the gap counts from #2
+        self.tick(later + timedelta(minutes=60))
+        self.assertEqual(self.states(ids)[2], 'processing')
+
+    def test_a_post_waiting_for_meta_holds_the_line(self):
+        ids, t = self.missed_posts(), self.NOW
+        self.fakes['instagram'].fail_upload = [PlatformError("Meta's upload server", retry=True, patient=True)]
+        catchup.start(15, t)
+        self.tick(t)
+        self.assertEqual(self.states(ids)[:2], ['scheduled', 'missed'])            # #1 tries again in 1 minute
+        self.tick(t + timedelta(minutes=20))                                       # the gap has passed, but
+        self.assertEqual(self.states(ids)[:2], ['processing', 'missed'])           # #2 waits for #1
+        self.tick(t + timedelta(minutes=20, seconds=20))
+        self.tick(t + timedelta(minutes=21))
+        self.assertEqual(self.states(ids)[:2], ['live', 'processing'])
+
+    def test_keeps_the_gap_from_the_owners_own_posts(self):
+        ids, t = self.missed_posts(), self.NOW
+        db.update_post(ids[2], state='scheduled', when_utc=db.iso(t + timedelta(minutes=20)))   # its own time
+        catchup.start(60, t)
+        self.assertEqual(catchup.plan(t)[0]['at'], t + timedelta(minutes=80))
+        self.tick(t)
+        self.assertEqual(self.states(ids)[0], 'missed')
+        self.tick(t + timedelta(minutes=80))
+        self.assertEqual(self.states(ids)[0], 'processing')
+
+    def test_a_recent_upload_is_published_without_uploading_again(self):
+        ids, t = self.missed_posts(n=1), self.NOW
+        db.update_post(ids[0], remote_id='R9', remote={'id': 'R9'}, prepared_at=db.iso(t - timedelta(hours=2)))
+        catchup.start(60, t)
+        self.tick(t)
+        self.assertEqual(self.states(ids), ['live'])
+        self.assertNotIn('upload', [c[0] for c in self.fakes['instagram'].calls])
+
+    def test_youtube_and_facebook_get_times_at_once(self):
+        ids, t = self.missed_posts('youtube', n=2), self.NOW
+        catchup.start(60, t)
+        a, b = db.post(ids[0]), db.post(ids[1])
+        self.assertEqual((a['state'], a['when_utc']), ('scheduled', None))           # now
+        self.assertEqual((b['state'], b['when_utc']), ('scheduled', db.iso(t + timedelta(minutes=60))))
+
+    def test_pause_then_skip_all(self):
+        ids, t = self.missed_posts(), self.NOW
+        catchup.start(60, t)
+        self.tick(t)
+        catchup.pause()
+        self.tick(t + timedelta(hours=2))
+        self.assertEqual(self.states(ids), ['live', 'missed', 'missed'])           # #1 finished, no new one
+        self.assertEqual(catchup.skip_all(), 2)
+        self.assertEqual(self.states(ids), ['live', 'cancelled', 'cancelled'])
+        self.assertFalse(settings.load()['catchup']['on'])
+
+    def test_only_the_offered_gaps(self):
+        with self.assertRaises(ValueError):
+            catchup.start(5)
+
+
 class TestPlanner(unittest.TestCase):
     def setUp(self):
         reset_db()
@@ -690,6 +805,21 @@ class TestServer(Base):
         self.assertEqual(f['total'], 1)
         self.assertEqual(self.c.get('/api/posted?show=nope').status_code, 400)
         self.assertEqual(self.c.get('/api/posted?limit=x').status_code, 400)
+
+    def test_catchup_endpoints(self):
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        pid = db.one("SELECT id FROM posts WHERE platform='instagram'")['id']
+        db.update_post(pid, state='missed', when_utc=db.iso(db.now() - timedelta(hours=3)))
+        self.assertEqual(self.c.post('/api/catchup', json={'gap_min': 7}, headers=self.h).status_code, 400)
+        v = self.c.post('/api/catchup', json={'gap_min': 30}, headers=self.h).json()
+        self.assertEqual((v['on'], v['gap_min'], v['missed']), (True, 30, 1))
+        self.assertTrue(self.c.get('/api/state').json()['catchup']['on'])
+        self.assertFalse(self.c.post('/api/catchup/pause', json={}, headers=self.h).json()['on'])
+        r = self.c.post('/api/catchup/skip', json={}, headers=self.h).json()
+        self.assertEqual((r['skipped'], r['missed']), (1, 0))
+        self.assertEqual(db.post(pid)['state'], 'cancelled')
 
     def test_edit_after_upload_reuploads(self):
         self.c.cookies.set('pk', self.key)

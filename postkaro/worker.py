@@ -10,13 +10,14 @@ time, so a big upload never runs next to another one (low memory, simple). See d
 
 Late posts (the laptop was off, or the uploads kept failing until after the time): with the "late"
 setting "ask" they become `missed` and the page asks what to do; with "post" they go out at once.
+Catch up (catchup.py, 0.12) sends the missed ones one at a time, a set gap apart, while the computer is on.
 """
 import json
 import threading
 import traceback
 from datetime import timedelta
 
-from . import db, notify, settings
+from . import catchup, db, notify, settings
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -48,6 +49,10 @@ def label(p):
 def tick(now=None):
     now = now or db.now()
     s = settings.load()
+    try:
+        catchup.step(now, s)                         # 0.12: the next missed post, when its turn has come
+    except Exception:                                # a bug there must not stop the queue
+        traceback.print_exc()
     ids = [r['id'] for r in db.rows(
         f"SELECT id FROM posts WHERE state IN ({','.join('?' * len(db.ACTIVE))}) "
         "ORDER BY COALESCE(when_utc, '0'), id", db.ACTIVE)]
@@ -120,7 +125,7 @@ def step(pid, now, s):
                     step_publish(p, now, s, grace)
             elif status == 'live':
                 touch_cover(p, plat, acc)
-                live(p, info)
+                live(p, info, now)
             else:
                 fail(p, info or 'The platform rejected the video.')
         elif st == 'waiting':
@@ -130,7 +135,7 @@ def step(pid, now, s):
                     return
                 status, info = plat.poll(p, acc)
                 if status == 'live':
-                    live(p, info)
+                    live(p, info, now)
                 elif status == 'failed':
                     fail(p, info or 'The platform rejected the video.')
                 else:
@@ -151,7 +156,7 @@ def step(pid, now, s):
         elif st == 'publishing':
             status, info = plat.poll(p, acc)
             if status == 'live':
-                live(p, info)
+                live(p, info, now)
             else:
                 db.update_post(pid, state='waiting')
     except PlatformError as e:
@@ -230,11 +235,11 @@ def step_publish(p, now, s, grace):
     res = plat.publish(p, acc) or {}
     remote = {**p['remote'], **res}
     db.update_post(p['id'], remote=remote)
-    live(p, res.get('url'))
+    live(p, res.get('url'), now)
 
 
-def live(p, url):
-    db.update_post(p['id'], state='live', url=url, error=None, posted_at=db.iso(db.now()), next_try=None)
+def live(p, url, now=None):
+    db.update_post(p['id'], state='live', url=url, error=None, posted_at=db.iso(now or db.now()), next_try=None)
     db.log(p['id'], f'live {url or ""}')
     notify.send(f'✅ {label(p)} is live on {settings.NAMES[p["platform"]]}')
 
@@ -248,8 +253,12 @@ def fail(p, reason):
 def missed(p, when):
     db.update_post(p['id'], state='missed')
     db.log(p['id'], 'missed its time (the laptop was off)')
+    if settings.load()['catchup'].get('on'):          # 0.12: catch up sends it in its turn
+        return notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while this laptop was off: '
+                           f'catch up sends it in its turn.')
     notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while this laptop was off. '
-                f'Open PostKaro to post it now, pick a new time, or skip it.', urgent=True)
+                f'Open PostKaro to post it now, pick a new time or skip it, or catch up on the Queue page.',
+                urgent=True)
 
 
 def problem(p, st, e, now):

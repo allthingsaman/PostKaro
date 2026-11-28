@@ -1,5 +1,7 @@
 """The user's posting defaults. Saved in the data folder as settings.json and changed on the Accounts page."""
 import json
+import os
+import threading
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -20,7 +22,12 @@ DEFAULTS = {
     'youtube_full_video_line': True,  # add "Full video: <link>" to YouTube descriptions
     'late': 'ask',                   # Instagram when the laptop was off at posting time: ask / post
     'late_grace_min': 15,            # minutes late that still count as on time
+    # 0.12 catch up (catchup.py): post the missed posts one every gap_min minutes while this computer is on.
+    # started: when it was switched on; failed: catch-up posts that failed since; last: per account, when it
+    # started the last one; current: per account, the post it is sending
+    'catchup': {'on': False, 'gap_min': 60, 'started': None, 'failed': 0, 'last': {}, 'current': {}},
 }
+_lock = threading.RLock()            # the page and the worker both save: one at a time
 
 
 def load():
@@ -38,16 +45,21 @@ def load():
 
 
 def save(new):
-    s = load()
-    for k, v in new.items():
-        if k not in DEFAULTS:
-            continue
-        if isinstance(DEFAULTS[k], dict) and isinstance(v, dict):
-            s[k].update(v)
-        else:
-            s[k] = v
-    (paths.data_dir() / 'settings.json').write_text(json.dumps(s, indent=1, ensure_ascii=False), encoding='utf-8')
-    return s
+    with _lock:
+        s = load()
+        for k, v in new.items():
+            if k not in DEFAULTS:
+                continue
+            if isinstance(DEFAULTS[k], dict) and isinstance(v, dict):
+                s[k].update(v)
+            else:
+                s[k] = v
+        # written whole and then swapped in, so a reader never sees half a file (and falls back to the defaults)
+        path = paths.data_dir() / 'settings.json'
+        tmp = path.with_name('settings.json.tmp')
+        tmp.write_text(json.dumps(s, indent=1, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, path)
+        return s
 
 
 def tz(s=None):

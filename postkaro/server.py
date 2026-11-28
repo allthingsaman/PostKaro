@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker
+from . import __version__, catchup, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -200,7 +200,8 @@ def state(request, body):
             'apps': {'google': vault.get('app:google') is not None, 'meta': vault.get('app:meta') is not None},
             'vault': vault.status(), 'now': settings.to_local(db.now(), s), 'base': paths.base_url(),
             'redirects': {'google': redirect('google'), 'meta': redirect('meta')},
-            'counts': {r['state']: r['n'] for r in db.rows('SELECT state, COUNT(*) n FROM posts GROUP BY state')}}
+            'counts': {r['state']: r['n'] for r in db.rows('SELECT state, COUNT(*) n FROM posts GROUP BY state')},
+            'catchup': catchup.view(db.now(), s)}
 
 
 def batches(request, body):
@@ -561,6 +562,29 @@ def posted(request, body):
     return {'posts': out, 'counts': counts, 'total': sum(counts[s] for s in states)}
 
 
+# ---------- catch up (0.12): the missed posts one at a time, while this computer is on ----------
+
+def catchup_start(request, body):
+    """{gap_min}: switch catch up on, or change its gap while it runs."""
+    try:
+        gap = int(body.get('gap_min') or 0)
+    except (TypeError, ValueError):
+        raise ApiError('Pick one of the gaps on the page.')
+    catchup.start(gap)
+    poke()
+    return catchup.view()
+
+
+def catchup_pause(request, body):
+    catchup.pause()
+    return catchup.view()
+
+
+def catchup_skip(request, body):
+    n = catchup.skip_all()
+    return {**catchup.view(), 'skipped': n}
+
+
 def numbers_gaps(request, body):
     return stats.gaps()
 
@@ -784,6 +808,9 @@ def routes():
         R('/api/clip/{id:int}/remove', api(remove_clip), methods=['POST']),
         R('/api/clip/{id:int}/restore', api(remove_clip), methods=['POST']),
         R('/api/queue', api(queue)), R('/api/posted', api(posted)), R('/api/numbers/gaps', api(numbers_gaps)),
+        R('/api/catchup', api(catchup_start), methods=['POST']),
+        R('/api/catchup/pause', api(catchup_pause), methods=['POST']),
+        R('/api/catchup/skip', api(catchup_skip), methods=['POST']),
         R('/api/studio', api(studio_list)), R('/api/studio/clip/{id:int}', api(studio_clip)),
         R('/api/studio/clip/{id:int}/lines', api(studio_lines)),
         R('/api/studio/clip/{id:int}/apply', api(studio_apply), methods=['POST']),
