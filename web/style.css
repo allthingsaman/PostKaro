@@ -332,9 +332,17 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .spread-start .input { width: auto; }
 .spread-hint { flex-basis: 100%; font-size: var(--text-sm); color: var(--color-muted); }
 .spread-hint b { color: var(--color-ink-2); font-weight: 600; }
-/* one switch per platform for every clip of the video */
-.batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); margin-top: var(--space-lg); padding: var(--space-sm) var(--space-md); background: var(--color-paper-2); }
+/* every clip of the video: per platform a switch and (0.13) the account, in columns like a clip's lanes */
+.batch-bar { display: grid; gap: var(--space-sm); margin-top: var(--space-lg); padding: var(--space-sm) var(--space-md) var(--space-md); background: var(--color-paper-2); }
+.batch-bar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3xs) var(--space-sm); }
 .batch-bar-label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); }
+.batch-bar-help { font-size: var(--text-sm); color: var(--color-muted); }
+.batch-plats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-sm) var(--space-lg); }
+.batch-plat { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
+.batch-plat .to { min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.batch-plat .to b { color: var(--color-ink); font-weight: 500; }
+.batch-why { font-size: var(--text-sm); color: var(--color-muted); }
+.batch-why b { color: var(--color-ink-2); font-weight: 500; }
 .plat-count { font-size: var(--text-sm); color: var(--color-muted); }
 
 .clip { display: grid; grid-template-columns: var(--video-w) minmax(0, 1fr); gap: var(--space-xl); padding: var(--space-xl) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
@@ -600,6 +608,7 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
   .settings { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 48rem) {
+  .batch-plats { grid-auto-flow: row; }
   .clip-head { flex-wrap: wrap; row-gap: var(--space-xs); }
   /* the title keeps the first line with the number and the bin; Fix and Post now go under it (10rem: a
      three-digit number, the bin and two gaps) */

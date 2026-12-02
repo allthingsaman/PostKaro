@@ -45,6 +45,11 @@ ClipKaro writes it to `output/<project>/post.json` after editing. Then
 | `source.channel` | Whose video the clips come from. If it isn't in "My channels" (Accounts page), PostKaro shows a copyright warning. |
 | `source.url` | The full video, used for the "Full video: link" line in YouTube descriptions. |
 
+**Which account (0.13).** PostKaro picks the account by name when the kit is added: a `kit.json` next to
+`post.json` with `"brand": "mychannel"` (ClipKaro writes it when a video is made with a brand) picks the account
+named like the brand on each platform; with no brand, `source.channel` does, but only when `source.url` is a
+YouTube link. Nothing matching: the default account.
+
 **Clip fields**
 
 | Field | Meaning |

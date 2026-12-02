@@ -176,6 +176,17 @@ am I?".
 
 - **The link:** ClipKaro runs `python run.py link <project folder>` inside PostKaro, and prints the link
   it gets back.
+- **Which account gets the clips (0.13, `kit.auto_accounts`):** when a video is added, its new posts get the
+  account named like its brand (ClipKaro's `output/<project>/kit.json`, `"brand"`, ClipKaro 2.16), or, with no
+  brand, like the channel of the YouTube video it came from (`source.url` on YouTube; a Twitch or Kick stream's
+  channel never counts). Names are compared without case, spaces or dots: the same name (or Instagram
+  username) first, else the one account whose name holds the word (4 letters or more). Two possible accounts,
+  or none: no pick, the post follows the default (`account` NULL). A brand that matches nothing never falls
+  back to the channel. Posts already there keep their account on a re-import. The batch page gets `auto`
+  (`by`, `word`, the matched account per platform) and shows it in the top bar.
+- **One account for every clip** (0.13): `POST /api/batch/{id}/account {platform, account}` sets it on every
+  draft of the video's clips that aren't removed; the default account is saved as NULL (follows the default),
+  as a pick in one clip's box is. Scheduled and live posts keep theirs.
 
 ## The Studio (`studio.py`, 0.9)
 A batch whose kit is a ClipKaro project folder (`<ClipKaro>/output/<project>`, with `clipper/studio.py` there)

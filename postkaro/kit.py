@@ -16,6 +16,7 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
+from urllib.parse import urlparse
 
 from . import db, rules, settings
 
@@ -110,6 +111,8 @@ def import_kit(path):
         bid = db.run('INSERT INTO batches (kit, project, title, channel, channel_url, source_url, created) '
                      'VALUES (?, ?, ?, ?, ?, ?, ?)', (k['kit'], k['project'], k['title'], k['channel'],
                                                        k['channel_url'], k['source_url'], db.iso(db.now())))
+    auto = auto_accounts(k['kit'], k['channel'], k['source_url']) or {}     # 0.13: new posts go to the account named like the
+    picks = {p: auto[p]['account_id'] for p in settings.NAMES if auto.get(p)}   # brand / channel (None: default)
     for c in k['clips']:
         f = Path(c['file'])
         if not f.exists():
@@ -144,8 +147,9 @@ def import_kit(path):
                 continue
             # a video the platform can't take (too long for a Facebook Reel) starts unticked; text can be fixed
             hard = rules.media_problems(plat, clip)
-            db.run('INSERT INTO posts (clip_id, platform, enabled, title, body, state, updated) '
-                   'VALUES (?, ?, ?, ?, ?, "draft", ?)', (cid, plat, int(not hard), title, body, db.iso(db.now())))
+            db.run('INSERT INTO posts (clip_id, platform, enabled, title, body, state, account, updated) '
+                   'VALUES (?, ?, ?, ?, ?, "draft", ?, ?)', (cid, plat, int(not hard), title, body, picks.get(plat),
+                                                             db.iso(db.now())))
     link_after(bid, k['clips'])
     return bid
 
@@ -166,6 +170,57 @@ def link_after(bid, clips):
         db.run('UPDATE posts SET after_post=?, note=? WHERE clip_id=? AND after_post IS NULL',
                (dep['id'], f'Goes out after the {name} video of clip {a["clip"]} is public, with its link where the text '
                            'says {youtube_link}.', me['id']))
+
+
+# ---------- 0.13: which of your accounts a video's clips go to ----------
+
+def brand_of(kit_key):
+    """The brand ClipKaro made the video's clips with ("Brand: mychannel": output/<project>/kit.json, ClipKaro
+    2.16), or ''."""
+    try:
+        k = json.loads((Path(kit_key) / 'kit.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return ''
+    b = k.get('brand') if isinstance(k, dict) else None
+    return b.strip() if isinstance(b, str) else ''
+
+
+def squash(name):
+    """Names are compared without case, spaces or dots: 'My Channel' and 'my.channel' are both 'mychannel'."""
+    return ''.join(ch for ch in (name or '').lower() if ch.isalnum())
+
+
+def match_account(platform, word):
+    """The connected account of a platform named like the word: the one whose name is the word, else the one
+    whose name holds it ('mychannel' finds 'My Channel Official'). None when none does, or when two could."""
+    w = squash(word)
+    if len(w) < 3:
+        return None
+    accs = db.accounts(platform)
+    for found in ([a for a in accs if w in (squash(a['name']), squash(a['extra'].get('username')))],
+                  [a for a in accs if len(w) >= 4 and w in squash(a['name'])]):
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
+
+
+def from_youtube(url):
+    host = (urlparse(url or '').hostname or '').lower()
+    return host in ('youtu.be', 'youtube.com') or host.endswith('.youtube.com')
+
+
+def auto_accounts(kit_key, channel, source_url):
+    """Where a video's clips go when nobody picked: on each platform, the account named like the video's brand,
+    or, when it has no brand, like the YouTube channel the video came from (a Twitch or Kick stream's channel, or
+    a file's, is not one of your accounts, even when the name is the same). {'by': 'brand' | 'channel', 'word':
+    ..., platform: account or None}; None when the video has neither. A brand that matches no account on a
+    platform picks nothing there (the default stays): the brand says where the clips belong, so they never fall
+    back to the source channel."""
+    brand = brand_of(kit_key)
+    by, word = ('brand', brand) if brand else ('channel', (channel or '').strip() if from_youtube(source_url) else '')
+    if not word:
+        return None
+    return {'by': by, 'word': word, **{p: match_account(p, word) for p in settings.NAMES}}
 
 
 def is_own(batch, s=None):

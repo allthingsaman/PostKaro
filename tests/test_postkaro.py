@@ -217,6 +217,68 @@ class TestKit(Base):
         with self.assertRaises(ValueError):
             kit.load(d)
 
+    def accounts_to_pick_from(self):
+        db.save_account('youtube', 'UC1', 'My Channel')                            # the defaults
+        db.save_account('facebook', 'P1', 'My Page', extra={'meta_user': 'U1'})
+        db.save_account('instagram', 'IG1', 'myhandle', extra={'meta_user': 'U1', 'username': 'myhandle'})
+        db.save_account('youtube', 'UC2', 'Second Channel', active=False)
+        db.save_account('facebook', 'P2', 'Second Channel Official', extra={'meta_user': 'U1'}, active=False)
+
+    def picks(self):
+        return {p['platform']: p['account'] for p in db.rows('SELECT platform, account FROM posts')}
+
+    def test_auto_pick_by_brand(self):
+        """0.13: the clips go to the accounts named like the video's ClipKaro brand: the same name first, else the
+        one name that holds it; a platform with none keeps the default. The brand wins over the video's channel."""
+        self.accounts_to_pick_from()
+        proj = clipkaro_project(self.tmp, channel='My Channel')
+        (proj / 'kit.json').write_text(json.dumps({'brand': 'secondchannel'}))
+        bid = kit.import_kit(proj)
+        self.assertEqual(self.picks(), {'youtube': 'UC2', 'facebook': 'P2', 'instagram': None})
+        auto = kit.auto_accounts(str(proj), 'My Channel', 'https://youtu.be/abc123')
+        self.assertEqual((auto['by'], auto['word'], auto['instagram']), ('brand', 'secondchannel', None))
+        b = db.one('SELECT * FROM batches WHERE id=?', (bid,))
+        self.assertEqual(kit.auto_accounts(b['kit'], b['channel'], b['source_url'])['youtube']['account_id'], 'UC2')
+        twitch = kit.auto_accounts(str(proj), 'my_twitch', 'https://www.twitch.tv/videos/1')   # a brand: any source
+        self.assertEqual(twitch['youtube']['account_id'], 'UC2')
+
+    def test_auto_pick_by_channel(self):
+        """No brand: the account named like the YouTube channel the video came from; a dot or a space makes no
+        difference ('my.handle' is 'myhandle'). A video from someone else's channel matches nothing, and so does
+        a stream from Twitch (its channel is not one of your accounts, even when the name is the same)."""
+        self.accounts_to_pick_from()
+        for url in ('https://youtu.be/x', 'https://www.youtube.com/live/x', 'https://m.youtube.com/watch?v=x'):
+            self.assertEqual(kit.auto_accounts(self.tmp, 'Second Channel', url)['youtube']['account_id'], 'UC2', url)
+        for url in ('https://www.twitch.tv/videos/1', 'https://kick.com/x', None, 'https://notyoutube.com/x'):
+            self.assertIsNone(kit.auto_accounts(self.tmp, 'Second Channel', url), url)
+        kit.import_kit(clipkaro_project(self.tmp, channel='second channel'))
+        self.assertEqual(self.picks(), {'youtube': 'UC2', 'facebook': 'P2', 'instagram': None})
+        reset_db()
+        self.accounts_to_pick_from()
+        kit.import_kit(clipkaro_project(tempfile.mkdtemp(dir=self.tmp), channel='my.handle'))
+        self.assertEqual(self.picks(), {'youtube': None, 'facebook': None, 'instagram': 'IG1'})
+        reset_db()
+        self.accounts_to_pick_from()
+        kit.import_kit(clipkaro_project(tempfile.mkdtemp(dir=self.tmp)))                # 'Some Podcast'
+        self.assertEqual(self.picks(), {'youtube': None, 'facebook': None, 'instagram': None})
+
+    def test_auto_pick_never_guesses(self):
+        """A brand that names no account picks nothing, not the video's channel; two accounts that could both be
+        meant pick nothing; a re-import keeps the account picked on the page."""
+        self.accounts_to_pick_from()
+        proj = clipkaro_project(self.tmp, channel='Second Channel')
+        (proj / 'kit.json').write_text(json.dumps({'brand': 'animestuff'}))
+        kit.import_kit(proj)
+        self.assertEqual(self.picks(), {'youtube': None, 'facebook': None, 'instagram': None})
+        db.save_account('youtube', 'UC3', 'Second Channel Clips', active=False)
+        self.assertIsNone(kit.match_account('youtube', 'second'))                     # Second Channel, ... Clips
+        self.assertEqual(kit.match_account('youtube', 'Second Channel')['account_id'], 'UC2')   # the same name wins
+        self.assertIsNone(kit.match_account('youtube', 'my'))                         # too short to mean anything
+        db.run("UPDATE posts SET account='UC1' WHERE platform='youtube'")
+        (proj / 'kit.json').write_text(json.dumps({'brand': 'secondchannel'}))
+        kit.import_kit(proj)
+        self.assertEqual(self.picks()['youtube'], 'UC1')
+
 
 FAKE_RUN = """import json, sys, time
 args = sys.argv[1:]
@@ -939,6 +1001,36 @@ class TestServer(Base):
         self.assertTrue(all(x['enabled'] == 1 for x in db.rows("SELECT enabled FROM posts WHERE platform='facebook'")))
         self.assertEqual(self.c.post(f'/api/batch/{bid}/platform', json={'platform': 'tiktok', 'enabled': True},
                                      headers=self.h).status_code, 400)
+
+    def test_account_for_every_clip(self):
+        """0.13: one account for one platform on every draft clip; scheduled posts and removed clips are left as
+        they are; the default account is saved as '' (it follows the default)."""
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        db.save_account('youtube', 'UC2', 'Second Channel', active=False)
+        kit.import_kit(clipkaro_project(self.tmp))
+        bid = db.one('SELECT id FROM batches')['id']
+        c1, c2 = [c['id'] for c in db.rows('SELECT id FROM clips ORDER BY no')]
+        sched = db.one("SELECT id FROM posts WHERE platform='youtube' AND clip_id=?", (c1,))['id']
+        db.update_post(sched, state='scheduled')                      # already scheduled: left alone
+        r = self.c.post(f'/api/batch/{bid}/account', json={'platform': 'youtube', 'account': 'UC2'}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()['clips'][1]['posts']['youtube']['account'], 'UC2')
+        self.assertIsNone(db.post(sched)['account'])
+        self.assertTrue(all(not p['account'] for p in db.rows("SELECT account FROM posts WHERE platform!='youtube'")))
+        db.run('UPDATE clips SET removed=1 WHERE id=?', (c2,))           # a removed clip keeps its account
+        self.c.post(f'/api/batch/{bid}/account', json={'platform': 'youtube', 'account': 'UC1'}, headers=self.h)
+        self.assertEqual(db.one("SELECT account FROM posts WHERE platform='youtube' AND clip_id=?", (c2,))['account'], 'UC2')
+        db.run('UPDATE clips SET removed=0 WHERE id=?', (c2,))
+        self.c.post(f'/api/batch/{bid}/account', json={'platform': 'youtube', 'account': 'UC1'}, headers=self.h)
+        self.assertIsNone(db.one("SELECT account FROM posts WHERE platform='youtube' AND clip_id=?", (c2,))['account'])
+        for body, code in (({'platform': 'youtube', 'account': 'UC9'}, 400), ({'platform': 'youtube', 'account': ''}, 400),
+                           ({'platform': 'tiktok', 'account': 'UC1'}, 400)):
+            self.assertEqual(self.c.post(f'/api/batch/{bid}/account', json=body, headers=self.h).status_code, code, body)
+        self.assertEqual(self.c.post('/api/batch/999/account', json={'platform': 'youtube', 'account': 'UC1'},
+                                     headers=self.h).status_code, 404)
+        self.assertEqual(self.c.get(f'/api/batch/{bid}', headers=self.h).json()['auto'],
+                         {'by': 'channel', 'word': 'Some Podcast', 'youtube': None, 'instagram': None, 'facebook': None})
 
     def test_post_now_ignores_the_set_time(self):
         self.c.cookies.set('pk', self.key)

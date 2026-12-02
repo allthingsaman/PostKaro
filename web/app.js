@@ -353,17 +353,40 @@ function afterLast(lp, clips) {                         // one even gap after th
   return new Date(Math.ceil((Date.parse(lp.when.slice(0, 16) + ':00Z') + gap) / 60000) * 60000).toISOString().slice(0, 16);
 }
 
-function batchBar(live) {
-  // one switch per platform for every clip of the video that is still a draft
-  const parts = PLATS.map(p => {
+const KIND = {youtube: 'YouTube channel', instagram: 'Instagram account', facebook: 'Facebook Page'};
+
+function batchBar(live, auto) {
+  // per platform, for every clip of the video that is still a draft: a switch, and (0.13) the account they go to
+  const cols = PLATS.map(p => {
     const d = live.map(c => c.posts[p]).filter(x => x && x.state === 'draft');
     if (!d.length) return '';
     const on = d.filter(x => x.enabled).length;
-    return `<label class="switch"><input type="checkbox" data-batch-plat="${p}" ${on === d.length ? 'checked' : ''}
+    return `<div class="batch-plat"><label class="switch"><input type="checkbox" data-batch-plat="${p}" ${on === d.length ? 'checked' : ''}
         data-mixed="${on > 0 && on < d.length ? 1 : 0}" aria-label="${NAMES[p]} for every clip"><span class="track"></span>${pf(p)}
-        <span class="plat-count">${on} of ${d.length}</span></label>`;
+        <span class="plat-count">${on} of ${d.length}</span></label>${batchTo(p, d, auto)}</div>`;
   }).join('');
-  return parts ? `<div class="batch-bar"><span class="batch-bar-label">Platforms for all clips</span>${parts}</div>` : '';
+  return cols ? `<div class="batch-bar"><div class="batch-bar-head"><span class="batch-bar-label">All clips of this video</span>
+      <span class="batch-bar-help">Changes every clip below that isn't scheduled yet.</span></div>
+    <div class="batch-plats">${cols}</div></div>` : '';
+}
+function batchTo(p, drafts, auto) {
+  // the account every draft goes to; "Mixed" when they differ. auto: the account named like the video's brand or
+  // channel (picked when the video was added); a brand that names no account here is said, so it is never missed
+  const list = accountsOf(p);
+  if (!list.length) return `<div class="to">Not connected. <a class="link" href="#/accounts">Connect</a></div>`;
+  const ids = new Set(drafts.map(x => postAcc(x)?.account_id || ''));      // '': its account is no longer connected
+  const one = ids.size === 1 && !ids.has('') ? [...ids][0] : null;
+  const m = auto && auto[p], what = auto && (auto.by === 'brand' ? 'the brand' : "the video's channel");
+  const why = !auto ? '' : m ? (m === one ? `Picked by itself: matches ${what} <b>${esc(auto.word)}</b>` : '')
+    : auto.by === 'brand' ? `No ${KIND[p]} named like the brand <b>${esc(auto.word)}</b> is connected` : '';
+  const hint = why ? `<p class="batch-why">${why}</p>` : '';
+  if (list.length < 2) return `<div class="to">to <b>${esc(list[0].name)}</b></div>${hint}`;
+  return `<label class="to to-pick"><span>to</span>
+    <select class="select select-sm" data-batch-acc="${p}" aria-label="${NAMES[p]} account for every clip">
+      ${one ? '' : `<option value="" selected disabled>${ids.size > 1 ? 'Mixed' : 'Pick one'}</option>`}
+      ${list.map(x => `<option value="${esc(x.account_id)}" ${x.account_id === one ? 'selected' : ''}>${esc(x.name)}${
+        x.active ? ' (default)' : ''}${x.status === 'broken' ? ' (login failed)' : ''}</option>`).join('')}
+    </select></label>${hint}`;
 }
 
 async function batchPage(id) {
@@ -383,7 +406,7 @@ async function batchPage(id) {
         </div></div>
       ${spreadRow(b.last_post)}
     </div>
-    ${batchBar(live)}
+    ${batchBar(live, b.auto)}
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
       less reach. You decide. Your own channels are listed in <a class="link" href="#/accounts">Accounts</a>.</span></div>`}
@@ -400,6 +423,14 @@ async function batchPage(id) {
       await api(`/batch/${id}/platform`, 'POST', {platform: inp.dataset.batchPlat, enabled: inp.checked});
       await batchPage(id);
     } catch (e) { toast(e.message, 'bad'); }
+  });
+  $$('[data-batch-acc]').forEach(sel => sel.onchange = async () => {    // 0.13: one account for every clip
+    const p = sel.dataset.batchAcc, name = sel.selectedOptions[0].textContent.replace(/ \((default|login failed)\)/g, '');
+    try {
+      await api(`/batch/${id}/account`, 'POST', {platform: p, account: sel.value});
+      await batchPage(id);
+      toast(`Every clip not scheduled yet now goes to ${name} on ${NAMES[p]}.`, 'ok');
+    } catch (e) { toast(e.message, 'bad'); batchPage(id); }
   });
   updateSchedLabel();
   refreshHints();

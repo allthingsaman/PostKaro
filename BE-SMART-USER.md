@@ -62,7 +62,8 @@ PostKaro retries by itself, but if you pick Instagram times, mornings go through
 | You want | Do it in PostKaro |
 |---|---|
 | A different title or caption | Type it in the platform's box (the counter turns red when too long). |
-| A clip on fewer platforms | Its platform switch; or **Platforms for all clips** at the top. |
+| A clip on fewer platforms | Its platform switch; or **All clips of this video** at the top. |
+| Every clip of a video on another channel, account or Page | The **"to …"** list in **All clips of this video** at the top (one clip: the list in its own box). |
 | A different thumbnail | Pause on a frame → **Use this frame**, or **Upload image** (Instagram takes only a frame). |
 | A clip to start or end on another word, a caption word fixed, other framing, an emoji or sound off, a part cut out, a moment added, a B-roll piece off | **Fix** → the **Studio** → **Make the clip again** (about a minute; ClipKaro's code, no Claude). **Undo last change** if you don't like it. |
 | A clip gone | The bin icon (it waits under **Removed clips**; **Restore** brings it back). |

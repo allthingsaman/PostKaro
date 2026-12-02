@@ -182,9 +182,12 @@ def batch_view(bid):
         cv['posts'] = {p['platform']: post_view(p, c, s)
                        for p in db.rows('SELECT * FROM posts WHERE clip_id=?', (c['id'],))}
         out.append(cv)
+    auto = kit.auto_accounts(b['kit'], b['channel'], b['source_url'])      # 0.13: the accounts named like its brand / channel
     return {**{k: b[k] for k in ('id', 'project', 'title', 'channel', 'source_url')},
             'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post(),
-            'studio': studio.clipkaro_of(b) is not None}
+            'studio': studio.clipkaro_of(b) is not None,
+            'auto': auto and {'by': auto['by'], 'word': auto['word'],
+                              **{p: auto[p] and auto[p]['account_id'] for p in settings.NAMES}}}
 
 
 def account_view(a):
@@ -422,6 +425,26 @@ def batch_platform(request, body):
         raise ApiError('Unknown platform.')
     db.run("UPDATE posts SET enabled=? WHERE platform=? AND state='draft' AND clip_id IN "
            "(SELECT id FROM clips WHERE batch_id=? AND removed=0)", (int(bool(body.get('enabled'))), plat, bid))
+    return batch_view(bid)
+
+
+def batch_account(request, body):
+    """0.13: one account for one platform, on every clip of the batch that is still a draft (as the platform
+    switch: scheduled and live posts are left as they are). The default account is saved as '', so it follows
+    the default, as a pick on one clip does."""
+    bid = int(request.path_params['id'])
+    plat = body.get('platform')
+    if plat not in settings.NAMES:
+        raise ApiError('Unknown platform.')
+    if not db.one('SELECT id FROM batches WHERE id=?', (bid,)):
+        raise ApiError('No such batch.', 404)
+    aid = str(body.get('account') or '')
+    if not aid or not any(a['account_id'] == aid for a in db.accounts(plat)):
+        raise ApiError('That account is not connected (Accounts page).')
+    default = db.active_account(plat)
+    db.run("UPDATE posts SET account=?, updated=? WHERE platform=? AND state='draft' AND clip_id IN "
+           "(SELECT id FROM clips WHERE batch_id=? AND removed=0)",
+           (None if default and default['account_id'] == aid else aid, db.iso(db.now()), plat, bid))
     return batch_view(bid)
 
 
@@ -802,6 +825,7 @@ def routes():
         R('/api/batch/{id:int}/plan', api(plan), methods=['POST']),
         R('/api/batch/{id:int}/spread', api(spread), methods=['POST']),
         R('/api/batch/{id:int}/platform', api(batch_platform), methods=['POST']),
+        R('/api/batch/{id:int}/account', api(batch_account), methods=['POST']),
         R('/api/schedule', api(schedule), methods=['POST']),
         R('/api/post/{id:int}', api(edit_post), methods=['PATCH']),
         R('/api/post/{id:int}/{action}', api(post_action), methods=['POST']),

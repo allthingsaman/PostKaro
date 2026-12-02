@@ -23,7 +23,8 @@ PostKaro on Windows and use them yourself.</p>
 - **You choose the time.** Post right away, type a time, let PostKaro pick good times, or spread all
   the clips evenly over a few hours or days.
 - **You choose where.** Turn a platform on or off for one clip or for all clips. With more than one
-  channel, account or Page, pick which one gets each post.
+  channel, account or Page, pick which one gets each post, or one for all the clips of a video. PostKaro
+  picks it for you when a name matches: your ClipKaro brand, or the YouTube channel the video came from.
 - **It tells you what happened.** Every post ends as a link to the live post, or as a plain-words
   error with a **Retry** button. A desktop notification tells you either way.
 - **Fix a clip by clicking.** The **Studio** (with ClipKaro v2.10 or newer) moves a clip's start or end,
@@ -122,11 +123,23 @@ anything you like. A counter turns red when a text is too long for that platform
 
 **3. Choose where each clip goes.**
 - Each box has an on/off switch for its platform.
-- **Platforms for all clips**, at the top of the page, has one switch per platform. Turn Facebook off
+- **All clips of this video**, at the top of the page, has one switch per platform. Turn Facebook off
   there, and it goes off on every clip that isn't scheduled yet. Each clip's own switch still works.
   A half-filled switch with "N of M" means it's on for only some clips.
 - If you connected more than one YouTube channel, Instagram account or Facebook Page, each box has a
-  **"to …"** list. It starts on your default account. Pick another one for just this post.
+  **"to …"** list. Pick another one for just this post.
+- The top bar has a **"to …"** list per platform too (0.13). Pick a channel there, and every clip of the
+  video that isn't scheduled yet goes to it. It says **Mixed** when the clips go to different ones.
+- **PostKaro picks the channel by itself (0.13)** when a video is added, by name:
+  - **Your brand first.** If ClipKaro made the clips with a brand ("Brand: mychannel"), each platform gets
+    the account named like it: "mychannel" finds "My Channel", "my.channel" or "My Channel Official".
+  - **Else the video's channel.** With no brand, the YouTube channel the video came from: clips of your
+    own "My Channel" video go to your "My Channel". A Twitch or Kick stream, or a file, picks nothing here.
+  - **Nothing matches:** the default account, as before. If the brand matches nothing on a platform,
+    the top bar says so ("No Instagram account named like the brand … is connected"): connect it on the
+    Accounts page, or pick one in the list. It never falls back to the video's channel.
+  - **Only an account you connected** can be picked: connect a channel first (Accounts page). Two
+    accounts that could both be meant pick nothing. Clips already in PostKaro keep what they have.
 
 **4. Pick the times.** See the next section. Under every time, PostKaro shows roughly when it goes
 live, like "under 1 hour" or "about 3 days". It turns red if the time has already passed.
