@@ -32,6 +32,9 @@ function acc(platform) {
 function accountsOf(platform) {
   return (S?.accounts || []).filter(a => a.platform === platform);
 }
+function accName(platform, id) {           // an account's name, or a plain note when it is gone
+  return accountsOf(platform).find(a => a.account_id === id)?.name || 'an account no longer connected';
+}
 function postAcc(p) {                       // the account a post goes to: its own pick, else the default
   return p.account ? accountsOf(p.platform).find(a => a.account_id === p.account) : acc(p.platform);
 }
@@ -358,7 +361,7 @@ const KIND = {youtube: 'YouTube channel', instagram: 'Instagram account', facebo
 function batchBar(live, auto) {
   // per platform, for every clip of the video that is still a draft: a switch, and (0.13) the account they go to
   const cols = PLATS.map(p => {
-    const d = live.map(c => c.posts[p]).filter(x => x && x.state === 'draft');
+    const d = live.filter(c => c.posts[p]?.state === 'draft').map(c => ({...c.posts[p], no: c.no}));
     if (!d.length) return '';
     const on = d.filter(x => x.enabled).length;
     return `<div class="batch-plat"><label class="switch"><input type="checkbox" data-batch-plat="${p}" ${on === d.length ? 'checked' : ''}
@@ -379,7 +382,13 @@ function batchTo(p, drafts, auto) {
   const m = auto && auto[p], what = auto && (auto.by === 'brand' ? 'the brand' : "the video's channel");
   const why = !auto ? '' : m ? (m === one ? `Picked by itself: matches ${what} <b>${esc(auto.word)}</b>` : '')
     : auto.by === 'brand' ? `No ${KIND[p]} named like the brand <b>${esc(auto.word)}</b> is connected` : '';
-  const hint = why ? `<p class="batch-why">${why}</p>` : '';
+  // 0.13.1: an account named like the brand / channel is there, but (some of) the clips go to another one
+  const off = m && m !== one ? drafts.filter(x => postAcc(x)?.account_id !== m) : [];
+  const offTo = [...new Set(off.map(x => accName(p, postAcc(x)?.account_id)))].map(esc).join('</b>, <b>');
+  const hint = off.length ? `<div class="notice warn batch-warn" role="note">${icon('triangle-alert')}<span><b>${esc(accName(p, m))}</b>
+      matches ${what} <b>${esc(auto.word)}</b>, but ${off.length === drafts.length ? `these clips go to <b>${offTo}</b>`
+      : `${off.length > 6 ? `${off.length} clips` : off.map(x => `#${x.no}`).join(', ')} go${off.length === 1 ? 'es' : ''} to <b>${offTo}</b>`}.</span></div>`
+    : why ? `<p class="batch-why">${why}</p>` : '';
   if (list.length < 2) return `<div class="to">to <b>${esc(list[0].name)}</b></div>${hint}`;
   return `<label class="to to-pick"><span>to</span>
     <select class="select select-sm" data-batch-acc="${p}" aria-label="${NAMES[p]} account for every clip">
@@ -655,7 +664,7 @@ function wireBatch(bid, b, live) {
       r.warnings.forEach(w => toast(w, 'bad', 20000));
     } catch (err) { toast(err.message, 'bad'); }
   };
-  $('#sched').onclick = e => scheduleAll(bid, e.currentTarget);
+  $('#sched').onclick = e => scheduleAll(bid, e.currentTarget, b.auto);
 }
 
 function liveCount(row, field, value) {
@@ -687,12 +696,82 @@ function updateSchedLabel() {
   b.disabled = !n;
 }
 
-async function scheduleAll(bid, btn) {
+// 0.13.1: what Schedule is about to do, read from the page as it is: when (first, last, the gap, how soon), where
+// (each platform's account; Mixed, and an account named like the brand / channel that some clips miss), and every
+// post, so a wrong pick is seen before anything goes out. "Post now" on one clip keeps its short question.
+function schedPosts(rows) {
+  return rows.map(r => {
+    const clipEl = r.closest('.clip'), h2 = $('h2', clipEl), plat = r.dataset.plat, sel = $('select[data-f="account"]', r);
+    const id = $('.to-gone', r) ? '' : sel ? sel.value : (accountsOf(plat)[0]?.account_id || '');
+    return {plat, id, name: accName(plat, id), when: $('[data-f="when"]', r).value, no: Number($('.clip-no', clipEl).textContent),
+            title: [...h2.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()};
+  });
+}
+function schedConfirmHTML(posts, auto) {
+  const n = posts.length, nums = xs => xs.map(x => `#${x.no}`).join(', ');
+  // when
+  const times = [...new Set(posts.map(x => x.when).filter(Boolean))].sort();
+  const noTime = posts.filter(x => !x.when).length, late = posts.filter(x => x.when && fromNow(x.when).late);
+  const gaps = times.slice(1).map((t, i) => (Date.parse(t + ':00Z') - Date.parse(times[i] + ':00Z')) / 1000);
+  const even = gaps.length && Math.max(...gaps) - Math.min(...gaps) < 60;
+  const soon = times.length && !fromNow(times[0]).late ? fromNow(times[0]).text.replace(/^Goes live /, '') : '';
+  const who = noTime ? (n - noTime === 1 ? 'The other one goes' : `The other ${n - noTime} go`) : n === 1 ? 'It goes' : `They go`;
+  const when = [
+    noTime ? `<b>${noTime === n ? (n === 1 ? 'It goes' : `All ${n} go`) : `${noTime} go${noTime === 1 ? 'es' : ''}`}</b> out as soon as you press Schedule.` : '',
+    times.length === 1 ? `${who} out at <b>${esc(whenText(times[0]))}</b>${soon ? `, ${esc(soon)}` : ''}.` : times.length
+      ? `${who} out from <b>${esc(whenText(times[0]))}</b> to <b>${esc(whenText(times[times.length - 1]))}</b>, ${even
+        ? `one every <b>${fmtGap(gaps[0])}</b>` : `<b>${fmtGap(Math.min(...gaps))}</b> to <b>${fmtGap(Math.max(...gaps))}</b> apart`}${
+        soon ? `; the first ${esc(soon)}` : ''}.` : '',
+  ].filter(Boolean).join(' ');
+  // where, and what looks wrong
+  const warns = [];
+  if (late.length) warns.push(`${nums(late)} ${late.length === 1 ? 'has a time that has' : 'have times that have'} passed: PostKaro skips ${
+    late.length === 1 ? 'it' : 'them'}. Pick a later time, or clear it to post at once.`);
+  const where = PLATS.map(p => {
+    const ps = posts.filter(x => x.plat === p);
+    if (!ps.length) return '';
+    const by = new Map();
+    ps.forEach(x => by.set(x.id, [...(by.get(x.id) || []), x]));
+    const m = auto && auto[p], what = auto && (auto.by === 'brand' ? 'the brand' : "the video's channel");
+    const odd = m ? ps.filter(x => x.id !== m) : [];
+    if (odd.length) warns.push(`${NAMES[p]}: <b>${esc(accName(p, m))}</b> matches ${what} <b>${esc(auto.word)}</b>, but ${
+      odd.length === ps.length ? 'every clip goes' : `${nums(odd)} go${odd.length === 1 ? 'es' : ''}`} to <b>${
+      esc([...new Set(odd.map(x => x.name))].join(', '))}</b>.`);
+    else if (by.size > 1) warns.push(`${NAMES[p]}: the clips go to ${by.size} different accounts (${[...by.values()].map(xs =>
+      `<b>${esc(xs[0].name)}</b>: ${nums(xs)}`).join('; ')}). Check that this is what you want.`);
+    if (auto && auto.by === 'brand' && !m) warns.push(`${NAMES[p]}: no ${KIND[p]} named like the brand <b>${esc(auto.word)}</b> is connected, so ${
+      by.size === 1 ? `every clip goes to <b>${esc(ps[0].name)}</b>` : 'the clips go to the accounts shown'}.`);
+    const gone = ps.filter(x => !x.id);
+    if (gone.length) warns.push(`${NAMES[p]}: the account picked for ${nums(gone)} is no longer connected: PostKaro skips ${
+      gone.length === 1 ? 'it' : 'them'}.`);
+    const parts = [...by.values()].map(xs => `<span class="${m && xs[0].id !== m ? 'sched-odd' : ''}"><b>${
+      esc(xs[0].name)}</b>${by.size > 1 ? ` (${xs.length})` : ''}</span>`).join(', ');
+    return `<li>${pf(p)}<span class="sched-n">${ps.length} post${ps.length === 1 ? '' : 's'}</span><span class="sched-acc">to ${parts}${
+      by.size > 1 ? ' <span class="sched-mixed">Mixed</span>' : ''}</span></li>`;
+  }).join('');
+  // every post, by time; a clip whose platforms share a time is one line
+  const lines = new Map();
+  posts.forEach(x => { const k = `${x.when}|${x.no}`; lines.set(k, [...(lines.get(k) || []), x]); });
+  const list = [...lines.values()].sort((a, b) => a[0].when.localeCompare(b[0].when) || a[0].no - b[0].no).map(xs => {
+    const m = p => auto && auto[p];
+    return `<li><span class="sched-when">${esc(whenText(xs[0].when))}</span><span class="sched-clip">#${xs[0].no} ${esc(cut(xs[0].title, 44))}</span>
+      <span class="sched-to">${xs.map(x => `<span class="sched-dest ${m(x.plat) && x.id !== m(x.plat) ? 'sched-odd' : ''}" title="${NAMES[x.plat]}">${
+        `<span class="pf ${x.plat}">${icon(x.plat, 13)}</span>`}<span class="sr-only">${NAMES[x.plat]}: </span>${esc(x.name)}</span>`).join('')}</span></li>`;
+  }).join('');
+  return `<div class="modal-body sched-confirm"><h2 id="modal-title">Schedule ${n} post${n === 1 ? '' : 's'}?</h2>
+      <section><h3>When</h3><p>${when}</p>${posts.some(x => x.plat === 'instagram' && x.when)
+        ? '<p class="sched-note">Instagram posts need this computer on at their times: PostKaro publishes them then.</p>' : ''}</section>
+      <section><h3>Where</h3><ul class="sched-where">${where}</ul></section>
+      ${warns.length ? `<div class="sched-warns">${warns.map(w => `<div class="notice warn">${icon('triangle-alert')}<span>${w}</span></div>`).join('')}</div>` : ''}
+      <section><h3>Every post</h3><ol class="sched-list">${list}</ol></section></div>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
+      <button type="submit" class="btn btn-primary">${icon('send', 16)}Schedule ${n} post${n === 1 ? '' : 's'}</button></div>`;
+}
+
+async function scheduleAll(bid, btn, auto) {
   const rows = tickedDrafts();
   if (!rows.length) return toast('Nothing ticked to schedule.');
-  const now = rows.filter(r => !$('[data-f="when"]', r).value).length;
-  if (!await confirmDialog({title: `Schedule ${rows.length} post${rows.length === 1 ? '' : 's'}?`, ok: 'Schedule',
-    body: now ? `${now} of them have no time and go out right away.` : 'Each goes out at the time shown.'})) return;
+  if (!await dialog(schedConfirmHTML(schedPosts(rows), auto), () => true)) return;
   try {
     const r = await busy(btn, () => api('/schedule', 'POST', {batch: Number(bid)}));
     await loadState();

@@ -184,6 +184,12 @@ am I?".
   or none: no pick, the post follows the default (`account` NULL). A brand that matches nothing never falls
   back to the channel. Posts already there keep their account on a re-import. The batch page gets `auto`
   (`by`, `word`, the matched account per platform) and shows it in the top bar.
+- **The warnings (0.13.1, `web/app.js`):** the top bar (`batchTo`) puts an ink warning under a platform when an
+  account named like the brand / channel is connected but some drafts go to another one, with their clip
+  numbers. Schedule's window (`schedConfirmHTML`, read from the ticked draft boxes on the page, so it shows unsaved
+  picks too) lists when (now / first / last / gap / how soon), where (per platform: count, accounts, Mixed), the
+  warnings (brand mismatch, brand with no account, Mixed, passed times, a gone account) and every post by time.
+  "Post now" on one clip keeps its short question.
 - **One account for every clip** (0.13): `POST /api/batch/{id}/account {platform, account}` sets it on every
   draft of the video's clips that aren't removed; the default account is saved as NULL (follows the default),
   as a pick in one clip's box is. Scheduled and live posts keep theirs.

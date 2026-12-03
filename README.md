@@ -140,11 +140,27 @@ anything you like. A counter turns red when a text is too long for that platform
     Accounts page, or pick one in the list. It never falls back to the video's channel.
   - **Only an account you connected** can be picked: connect a channel first (Accounts page). Two
     accounts that could both be meant pick nothing. Clips already in PostKaro keep what they have.
+  - **A warning when they don't match (0.13.1).** If an account named like the brand (or the video's
+    channel) is connected but some clips go to another one, the top bar says so on the ink warning
+    banner, and names the clips: "my.channel matches the brand mychannel, but #2 goes to otherhandle".
+    This happens when you connect an account after the video was added: its clips keep the old one.
 
 **4. Pick the times.** See the next section. Under every time, PostKaro shows roughly when it goes
 live, like "under 1 hour" or "about 3 days". It turns red if the time has already passed.
 
 **5. Press Schedule.** The blue button says how many posts it will schedule. Press it **once**.
+A window shows what is about to happen before anything goes out (0.13.1):
+- **When:** which posts go out right away, the first and last time, the gap between them, and how
+  soon the first one goes live.
+- **Where:** each platform with its number of posts and the account they go to. **Mixed** (highlighted)
+  when the clips of one platform go to different accounts.
+- **Warnings** on the ink banner: an account named like the brand that some clips miss (and which
+  ones), a brand with no account on a platform, a time that has passed, an account no longer connected.
+- **Every post**, by time: the clip, and the account on each platform; one that differs from the
+  brand's account is highlighted.
+
+**Go back** changes nothing. **Schedule N posts** schedules them. "Post now" on one clip keeps its own
+short question.
 
 **6. Watch it go.** The **Queue** page shows what's waiting. The **Posted** page shows the links to
 your live posts: the newest 300 first, with **Show more** at the bottom for the rest. Its All, Live, Failed
