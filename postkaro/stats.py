@@ -138,14 +138,43 @@ def export():
     return rows
 
 
+def login_of(platform, account, fix, meta_users):
+    """Whose fix it is. The YouTube Analytics API is switched on for the whole Google project ('enable'); a
+    Reconnect is per login: one YouTube channel, or one Meta login for all its Instagram accounts and Pages; a post
+    whose account isn't known (an old one) counts for the whole platform."""
+    if fix == 'enable' or not account:
+        return '*'
+    return meta_users.get((platform, account)) or account if platform != 'youtube' else account
+
+
 def gaps():
-    """What can't be read now, once per platform: [{'platform', 'what', 'fix', 'link'?, 'accounts'}]."""
+    """What can't be read now, once per platform: [{'platform', 'what', 'fix', 'link'?, 'posts'}], from each post's
+    latest reading. 0.14.3: only while it lasts. Old posts are read again only at their next checkpoint, so their
+    latest reading can be from before the API was switched on or the login reconnected: a gap is left out once a
+    newer reading of the same login (for 'enable', of the platform) has those numbers."""
+    meta_users = {(a['platform'], a['account_id']): a['extra'].get('meta_user') for a in db.accounts()
+                  if a['platform'] != 'youtube'}
+    rows = db.rows("SELECT s.id, s.post_id, s.data, p.platform, p.account FROM stats s JOIN posts p ON p.id=s.post_id "
+                   "ORDER BY s.id")
+    latest, ok = {}, {}                  # post -> its latest good reading; (platform, login, fix) -> newest reading without it
+    for r in rows:
+        d = json.loads(r['data'] or '{}')
+        if d.get('error'):
+            continue
+        missing = d.get('missing') or []
+        latest[r['post_id']] = (r, missing)
+        have = {m.get('fix') for m in missing}
+        for fix in ('enable', 'reconnect', 'later'):
+            if fix not in have:
+                for login in {'*', login_of(r['platform'], r['account'], fix, meta_users)}:
+                    ok[(r['platform'], login, fix)] = r['id']
     out = {}
-    for r in db.rows("SELECT s.data, p.platform, p.account FROM stats s JOIN posts p ON p.id=s.post_id "
-                     "WHERE s.id IN (SELECT MAX(id) FROM stats GROUP BY post_id)"):
-        for m in json.loads(r['data'] or '{}').get('missing') or []:
-            k = (r['platform'], m.get('fix'))
-            g = out.setdefault(k, {'platform': r['platform'], **m, 'posts': 0})
+    for r, missing in latest.values():
+        for m in missing:
+            login = login_of(r['platform'], r['account'], m.get('fix'), meta_users)
+            if ok.get((r['platform'], login, m.get('fix')), -1) > r['id']:
+                continue                 # fixed since: a newer reading of this login has the numbers
+            g = out.setdefault((r['platform'], m.get('fix')), {'platform': r['platform'], **m, 'posts': 0})
             g['posts'] += 1
     return sorted(out.values(), key=lambda g: (g['platform'], g['fix']))
 

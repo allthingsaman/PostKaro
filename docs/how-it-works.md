@@ -230,6 +230,10 @@ ClipKaro; `stats.gaps()` says once per platform what is missing and how to unloc
 When YouTube's 7-day report has no views but `videos.list` counts some (a Short with very few views, or a
 reading before the report is ready), `numbers()` uses the counter's views, likes and comments, with no watched %
 or shares, instead of a wrong 0 (0.14.2).
+`gaps()` (0.14.3) shows a gap only while it lasts: an old post is read again only at its next checkpoint, so its
+latest reading can predate the fix. A gap is left out once a newer good reading of the same login has those numbers
+(`login_of`: the YouTube Analytics API is per Google project, so any channel's reading counts; a Reconnect is per
+YouTube channel or per Meta login; a post with no recorded account counts for the whole platform).
 Measured on the owner's 392 live posts (23 November): YouTube views, likes and comments and Instagram / Facebook
 likes and comments read with the existing logins; the rest waits for the API switch and a Reconnect.
 

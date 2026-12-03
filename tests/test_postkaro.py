@@ -501,6 +501,30 @@ class TestNumbers(Base):
         nothing = {'views': 0, 'week': {'views': 0, 'avg_view_pct': 0, 'shares': 0, 'days': 2.0}}
         self.assertEqual(stats.numbers(nothing)['reach'], 0)                 # really no views: 0 stays 0
 
+    def test_a_message_only_while_it_lasts(self):
+        """0.14.3: an old post's latest reading may be from before the fix; a newer reading of the same login (for
+        the YouTube Analytics API: of any channel) that has the numbers means it is fixed."""
+        ids, now = self.live_posts()
+        db.save_account('youtube', 'UC2', 'Second Channel', active=False)
+        db.run("UPDATE posts SET account='UC1' WHERE id=?", (ids[0],))
+        db.run("UPDATE posts SET account='UC2' WHERE id=?", (ids[1],))
+        add = lambda pid, d: db.run('INSERT INTO stats (post_id, taken, age_days, data) VALUES (?, ?, ?, ?)',
+                                    (pid, db.iso(now), 1, json.dumps(d)))
+        gap = lambda fix: {'views': 5, 'missing': [{'what': 'watched %, shares', 'fix': fix}]}
+        seen = lambda: [(g['fix'], g['posts']) for g in stats.gaps()]
+        add(ids[0], gap('reconnect'))
+        add(ids[1], {'views': 9, 'missing': []})
+        add(ids[1], {'error': 'Could not reach YouTube'})                  # a failed read proves nothing
+        self.assertEqual(seen(), [('reconnect', 1)])                       # another channel's login is no proof
+        add(ids[0], gap('enable'))
+        self.assertEqual(seen(), [('enable', 1)])
+        add(ids[1], {'views': 10, 'missing': []})                          # the API is on for the whole project
+        self.assertEqual(seen(), [])
+        add(ids[0], gap('reconnect'))
+        db.run("UPDATE posts SET account='UC1' WHERE id=?", (ids[1],))
+        add(ids[1], {'views': 11, 'missing': []})                          # the same channel, reconnected
+        self.assertEqual(seen(), [])
+
     def test_a_failed_read_is_kept_but_not_used(self):
         ids, now = self.live_posts()
         stats.run()                                                         # the fake raises: an error reading

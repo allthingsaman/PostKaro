@@ -273,7 +273,7 @@ post 7 or more days old shows its day 7 reading ("day 7" at the end), so clips a
 today's total is in YouTube Studio or the app. "Watched 45%" means each view watched 45% of the clip on average.
 
 What PostKaro can read depends on your logins. Likes and comments always work. For the rest, one step each
-(the Posted page tells you when it's needed):
+(the Posted page tells you when it's needed, and stops telling you once a newer reading has the numbers):
 - **YouTube:** switch on the **YouTube Analytics API** in your Google project (the notice has the link), then
   press **Reconnect** on YouTube once.
 - **Instagram and Facebook:** press **Reconnect** once and allow everything (two read-only permissions).
