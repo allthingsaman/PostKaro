@@ -79,7 +79,11 @@ Ask Claude only for what needs judgement: new clips, a new edit, new posting tex
 - **Default accounts:** with several channels or Pages, make the usual one the default; pick another per post only
   when needed.
 - **YouTube visibility → Unlisted** for a quiet test of a new setup; back to Public after.
-- **Tell subscribers** and **"Full video" link** on or off as you like.
+- **Tell subscribers** on or off as you like.
+- **"Full video" line** (one switch per platform): new posts say where the full video is. YouTube and Facebook
+  get the link, Instagram the channel and the title (links can't be tapped there). Videos added before 0.14:
+  `python3 run.py full-video` once. A Short's **Related video** (a link viewers can tap) can only be set by hand in
+  YouTube Studio, same channel only.
 - **Logins:** Instagram's lasts about 60 days. PostKaro warns 7 days and 1 day before: press **Reconnect** then,
   not after posts fail.
 - **Starts at login:** set up once by `install.py`, PostKaro starts by itself every time you log in (Windows, Mac

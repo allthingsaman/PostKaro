@@ -403,6 +403,7 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .removed .list { margin-top: var(--space-xs); border-top: var(--rule-ink) solid var(--color-rule-ink); }
 .removed .row { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
 .removed .row .grow { flex: 1; min-width: 0; color: var(--color-ink); }
+.switches { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
 
 /* ---------- Queue: the departures board, on the indigo band ---------- */
 .board { background: var(--color-band); color: var(--color-on-band); padding: var(--space-md) var(--space-xl) var(--space-xl); }

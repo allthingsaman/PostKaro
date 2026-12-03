@@ -7,6 +7,7 @@
     python run.py serve                       run the page and helper in this terminal (normally automatic)
     python run.py link [folder | post.json]   (for ClipKaro) add a project and print its link
     python run.py post-now <folder> [--dry]   (for ClipKaro live clipping) add a project and post it all now
+    python run.py full-video [--dry]          add the "Full video" line to posts of videos added before 0.14
 
 Windows: use  python  instead of  python3 .
 """

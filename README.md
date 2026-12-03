@@ -121,6 +121,27 @@ and you only do it once.
 **2. Check the words.** Each clip has one box per platform, with its own title and caption. Change
 anything you like. A counter turns red when a text is too long for that platform.
 
+**The "Full video" line (0.14).** When the full video is on YouTube, every post gets one line about it, on its
+own, just above the hashtags. Only the text changes; the clip itself stays as it was edited.
+
+| Platform | Where | The line |
+|---|---|---|
+| YouTube | the description (the title stays as it is) | `🎬 Full video: link` when the Short goes to the full video's own channel, else `🎬 Full video at My Channel channel: link` |
+| Facebook | the caption | `🎬 Full video at My Channel channel: link` |
+| Instagram | the caption | `🎬 Full video at My Channel channel on YouTube: "the video's title"`: no link, because links can't be tapped on Instagram (only in the bio) |
+
+- Clips of a Twitch stream get no line: Twitch deletes past streams after a few weeks.
+- A long video (EditKaro) and its teaser get none either: they carry their own link.
+- A text that already has the line, or would be too long with it, is left as it is.
+- Switch it off per platform on the Accounts page.
+- Videos added before 0.14 get it with one command (it never touches a post already uploaded or live):
+  `python3 run.py full-video --dry` counts, `python3 run.py full-video` adds it.
+- **To check:** open the video on the Post page. YouTube: open **Description** in a clip's box; the line is at
+  the bottom, above the hashtags. Instagram and Facebook: it is in the **Caption** box.
+- YouTube doesn't make links in a Short's description clickable. A link viewers can tap is the Short's
+  **Related video**, which only you can set, by hand in YouTube Studio, and only to a video of the Short's own
+  channel: YouTube gives apps no way to set it, so PostKaro doesn't.
+
 **3. Choose where each clip goes.**
 - Each box has an on/off switch for its platform.
 - **All clips of this video**, at the top of the page, has one switch per platform. Turn Facebook off
@@ -353,7 +374,7 @@ Under **Posting defaults** on the same page:
 | Made for kids | YouTube asks this for every video. |
 | YouTube category | The category YouTube files the Short under. |
 | Tell subscribers | Lets YouTube notify your subscribers about new Shorts. |
-| "Full video" link | Adds "Full video: link" to new YouTube descriptions. |
+| "Full video" line | One switch per platform (0.14). When the full video is on YouTube, new posts get a line about it: the link on YouTube and Facebook, the channel and the title on Instagram. |
 | Instagram, if this computer was off | **Ask me**, or **Post it when the computer is back on**. |
 
 ## Daily limits
@@ -377,6 +398,8 @@ python3 run.py serve                       run it in this window (to see errors)
 python3 run.py post-now <folder> [--dry]   (for ClipKaro's live clipping) add a project and post it everywhere now;
                                            --dry only lists what it would post
 python3 run.py stats [--all] [--json]      read how the live posts did now (--all: every one); --json for ClipKaro
+python3 run.py full-video [--dry]          add the "Full video" line to the posts of videos added before 0.14
+                                           (never to one already uploaded); --dry only counts
 ```
 
 ## Your own website (needed once, for Google)

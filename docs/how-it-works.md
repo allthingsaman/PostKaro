@@ -230,6 +230,29 @@ ClipKaro; `stats.gaps()` says once per platform what is missing and how to unloc
 Measured on the owner's 392 live posts (23 November): YouTube views, likes and comments and Instagram / Facebook
 likes and comments read with the existing logins; the rest waits for the API switch and a Reconnect.
 
+## The "Full video" line (0.14, `kit.py`)
+
+- **The line (`kit.full_video_line`):** only when the batch's `source_url` is one YouTube video
+  (`kit.youtube_video`: youtu.be, watch, live, shorts; never a channel page, a Twitch or Kick link, or a file).
+  YouTube and Facebook get `🎬 Full video at <channel> channel: <link>`; on YouTube the channel is left out when
+  the Short goes to the full video's own channel (`kit.same_channel`: the channel id in `channel_url`, else the
+  account's name). Instagram gets `🎬 Full video at <channel> channel on YouTube: "<title>"` (the title before
+  "|", 80 characters at most): Instagram makes no link tappable outside the bio. Settings
+  `youtube_full_video_line`, `instagram_full_video_line`, `facebook_full_video_line` (all on).
+- **Where (`kit.add_line`):** on its own line, above the hashtags at the end of the text (`TAIL_TAGS`), so they
+  stay last. `kit.with_full_video` skips a text that has the line (`🎬 Full video` or the link in it) and one
+  the line would push over the platform's limit (`rules.LIMITS`).
+- **New posts:** `import_kit` adds it to each new post after the kit's own text (ClipKaro's `post.json` always
+  has a YouTube description, so the 0.13 line, added only without one, rarely showed). Not for a `kind: long`
+  video or a clip with `after`. Posts already there keep their text on a re-import.
+- **Posts added before (`kit.add_full_video_lines`, `run.py full-video [--dry]`):** every post in draft,
+  scheduled or failed, or missed without an upload (a missed Instagram post with an upload under 23 hours old is
+  published as uploaded, so its caption can't change). One `UPDATE ... WHERE state=? AND body IS ?` per post, so
+  a text the page or the worker changed meanwhile is left alone. Safe to repeat.
+- **No Related video:** a Short's "Related video" (Studio) is not in the YouTube Data API (`videos` has no such
+  property), so PostKaro can't set it. A list of Shorts to set by hand was tried in 0.14 and left out at the
+  owner's wish.
+
 ## Tests
 
 `.venv/bin/python -m unittest discover -s tests`.

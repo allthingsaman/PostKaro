@@ -177,7 +177,7 @@ class TestKit(Base):
         self.assertEqual(len(posts), 6)
         yt = posts[(clips[0]['id'], 'youtube')]
         self.assertEqual(yt['title'], 'Clip number 1')
-        self.assertIn('Full video: https://youtu.be/abc123', yt['body'])
+        self.assertIn('🎬 Full video at Some Podcast channel: https://youtu.be/abc123', yt['body'])   # 0.14
         ig = posts[(clips[0]['id'], 'instagram')]
         self.assertEqual(len(rules.hashtags(ig['body'])), 5)
         self.assertNotIn('#Shorts', ig['body'])
@@ -209,9 +209,10 @@ class TestKit(Base):
                     'instagram': {'caption': 'IG cap'}, 'facebook': {'caption': 'FB cap'}}}]}))
         bid = kit.import_kit(d)
         got = {p['platform']: p for p in db.rows('SELECT * FROM posts')}
-        self.assertEqual((got['youtube']['title'], got['youtube']['body']), ('YT title', 'YT desc'))
-        self.assertEqual(got['instagram']['body'], 'IG cap')
-        self.assertEqual(got['facebook']['body'], 'FB cap')
+        self.assertEqual((got['youtube']['title'], got['youtube']['body']),          # 0.14: the "Full video" line too
+                         ('YT title', 'YT desc\n\n🎬 Full video at Me channel: https://youtu.be/x'))
+        self.assertEqual(got['instagram']['body'], 'IG cap\n\n🎬 Full video at Me channel on YouTube: "T"')
+        self.assertEqual(got['facebook']['body'], 'FB cap\n\n🎬 Full video at Me channel: https://youtu.be/x')
         self.assertTrue(bid)
         (d / 'post.json').write_text(json.dumps({'postkit': 99, 'clips': []}))
         with self.assertRaises(ValueError):
@@ -278,6 +279,96 @@ class TestKit(Base):
         (proj / 'kit.json').write_text(json.dumps({'brand': 'secondchannel'}))
         kit.import_kit(proj)
         self.assertEqual(self.picks()['youtube'], 'UC1')
+
+
+class TestFullVideo(Base):
+    """0.14: a "Full video" line on every platform when the full video is on YouTube, and the one-time update of the
+    posts added before."""
+    CH = 'UC' + 'x' * 22
+
+    def video(self, **kw):
+        return {'source_url': 'https://youtu.be/abc', 'channel': 'HERO TALKS',
+                'channel_url': f'https://www.youtube.com/channel/{self.CH}',
+                'title': 'Hero Wapas Aa Sakta Hai || Comics Explained in Hindi', **kw}
+
+    def test_above_the_hashtags(self):
+        self.assertEqual(kit.add_line('Kya baat hai 👇 #a #b', 'L'), 'Kya baat hai 👇\n\nL\n\n#a #b')
+        self.assertEqual(kit.add_line('No tags here', 'L'), 'No tags here\n\nL')
+        self.assertEqual(kit.add_line('#a #b', 'L'), 'L\n\n#a #b')
+        self.assertEqual(kit.add_line('', 'L'), 'L')
+        self.assertEqual(kit.add_line('A #mid tag, then words', 'L'), 'A #mid tag, then words\n\nL')
+
+    def test_the_line_on_each_platform(self):
+        b = self.video()
+        self.assertEqual(kit.full_video_line('youtube', b, 'UC_another'),
+                         '🎬 Full video at HERO TALKS channel: https://youtu.be/abc')
+        self.assertEqual(kit.full_video_line('youtube', b, self.CH), '🎬 Full video: https://youtu.be/abc')   # its own channel
+        self.assertEqual(kit.full_video_line('facebook', b), '🎬 Full video at HERO TALKS channel: https://youtu.be/abc')
+        self.assertEqual(kit.full_video_line('instagram', b),             # no link: links can't be tapped on Instagram
+                         '🎬 Full video at HERO TALKS channel on YouTube: "Hero Wapas Aa Sakta Hai"')
+        self.assertTrue(kit.full_video_line('youtube', self.video(source_url='https://www.youtube.com/live/abc')))
+        for url in ('https://www.twitch.tv/videos/123', 'https://www.youtube.com/@mychannel', None):
+            self.assertEqual(kit.full_video_line('facebook', self.video(source_url=url)), '', url)
+        db.save_account('youtube', 'UC1', 'Hero Talks')                  # no channel link: the same name counts
+        self.assertEqual(kit.full_video_line('youtube', self.video(channel_url=None), 'UC1'),
+                         '🎬 Full video: https://youtu.be/abc')
+        settings.save({'instagram_full_video_line': False})
+        self.assertEqual(kit.full_video_line('instagram', b), '')
+        self.assertTrue(kit.full_video_line('facebook', b))
+
+    def test_not_twice_and_never_too_long(self):
+        b = self.video()
+        once = kit.with_full_video('facebook', 'Hi #a', b)
+        self.assertEqual(kit.with_full_video('facebook', once, b), once)
+        self.assertEqual(kit.with_full_video('youtube', 'see https://youtu.be/abc', b), 'see https://youtu.be/abc')
+        self.assertEqual(kit.with_full_video('instagram', 'x' * 2190, b), 'x' * 2190)    # 2,200 characters at most
+
+    @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+    def test_on_its_own_channel_the_channel_is_not_named(self):
+        self.connect_all()                                                # YouTube: My Channel (UC1)
+        kit.import_kit(clipkaro_project(self.tmp, channel='My Channel'))
+        yt = db.one("SELECT body FROM posts WHERE platform='youtube'")['body']
+        self.assertTrue(yt.endswith('🎬 Full video: https://youtu.be/abc123\n\n#one #two #three #four #five #six #Shorts'), yt)
+
+    @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+    def test_the_posts_added_before(self):
+        settings.save({f'{p}_full_video_line': False for p in settings.NAMES})     # added before 0.14: no line
+        bid = kit.import_kit(clipkaro_project(self.tmp))
+        settings.save({f'{p}_full_video_line': True for p in settings.NAMES})
+        post = {(r['no'], r['platform']): r['id'] for r in db.rows(
+            'SELECT p.id, p.platform, c.no FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.batch_id=?', (bid,))}
+        self.assertFalse(any('🎬' in r['body'] for r in db.rows('SELECT body FROM posts')))
+        db.update_post(post[1, 'youtube'], state='live', remote_id='v1', body='live text')
+        db.update_post(post[1, 'instagram'], state='waiting', remote_id='c1', body='uploaded text')
+        db.update_post(post[2, 'instagram'], state='missed', remote_id='c2', body='uploaded, missed')
+        db.update_post(post[1, 'facebook'], body='My own words #x')
+        db.update_post(post[2, 'facebook'], body='x' * 4990)
+        before = {r['id']: r['body'] for r in db.rows('SELECT id, body FROM posts')}
+        dry = kit.add_full_video_lines(dry=True)
+        self.assertEqual({r['id']: r['body'] for r in db.rows('SELECT id, body FROM posts')}, before)   # nothing changed
+        self.assertEqual((dry['youtube']['added'], dry['facebook']['added'], dry['facebook']['long']), (1, 1, 1))
+        res = kit.add_full_video_lines()
+        self.assertEqual(res, dry)
+        body = {k: db.post(v)['body'] for k, v in post.items()}
+        self.assertEqual(body[1, 'facebook'], 'My own words\n\n🎬 Full video at Some Podcast channel: https://youtu.be/abc123\n\n#x')
+        self.assertIn('🎬 Full video at Some Podcast channel: https://youtu.be/abc123', body[2, 'youtube'])
+        self.assertEqual((body[1, 'youtube'], body[1, 'instagram'], body[2, 'instagram'], body[2, 'facebook']),
+                         ('live text', 'uploaded text', 'uploaded, missed', 'x' * 4990))     # uploaded, live, too long
+        again = kit.add_full_video_lines()
+        self.assertEqual((again['youtube']['added'], again['youtube']['had'], again['facebook']['had']), (0, 1, 1))
+
+    def test_no_line_for_a_long_video_or_a_teaser(self):
+        d = Path(self.tmp)
+        (d / 'long.mp4').write_bytes(b'0' * 100)
+        (d / 'teaser.mp4').write_bytes(b'0' * 50)
+        (d / 'post.json').write_text(json.dumps({'postkit': 1, 'project': 'review', 'source': {
+            'channel': 'Me', 'url': 'https://youtu.be/abc'}, 'clips': [
+            {'id': 1, 'kind': 'long', 'platforms': ['youtube'], 'file': 'long.mp4', 'duration': 300, 'title': 'Long'},
+            {'id': 2, 'platforms': ['instagram'], 'after': {'clip': 1, 'platform': 'youtube'}, 'file': 'teaser.mp4',
+             'duration': 30, 'title': 'Teaser', 'text': {'instagram': {'caption': 'Watch: {youtube_link}'}}}]}))
+        kit.import_kit(d)
+        kit.add_full_video_lines()
+        self.assertFalse(any('🎬' in r['body'] for r in db.rows('SELECT body FROM posts')))
 
 
 FAKE_RUN = """import json, sys, time
@@ -1077,6 +1168,13 @@ class TestServer(Base):
         self.assertEqual(vault.get('app:google')['client_id'], 'a')
         self.assertTrue(self.c.get('/api/state').json()['apps']['google'])
         self.assertNotIn('"b"', self.c.get('/api/state').text)    # secrets never go to the page
+
+    def test_full_video_switches(self):
+        """0.14: one "Full video" switch per platform, saved from the Accounts page."""
+        self.c.cookies.set('pk', self.key)
+        s = self.c.put('/api/settings', json={'facebook_full_video_line': False}, headers=self.h).json()
+        self.assertEqual((s['facebook_full_video_line'], s['youtube_full_video_line'], s['instagram_full_video_line']),
+                         (False, True, True))
 
 
 def make_png(path):

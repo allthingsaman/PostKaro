@@ -1202,8 +1202,8 @@ async function accountsPage() {
           <div class="ctl"><select id="s-cat" class="select" name="youtube_category">${CATEGORIES.map(([v, n]) => opt(v, s.youtube_category, n)).join('')}</select></div></div>
         <div class="set-row"><div><span class="label">Tell subscribers</span><div class="desc">YouTube notifies subscribers about new Shorts.</div></div>
           <div class="ctl"><label class="switch"><input type="checkbox" name="youtube_notify_subscribers" ${s.youtube_notify_subscribers ? 'checked' : ''} aria-label="Tell subscribers"><span class="track"></span></label></div></div>
-        <div class="set-row"><div><span class="label">“Full video” link</span><div class="desc">Add “Full video: link” to new YouTube descriptions.</div></div>
-          <div class="ctl"><label class="switch"><input type="checkbox" name="youtube_full_video_line" ${s.youtube_full_video_line ? 'checked' : ''} aria-label="Add the full video link"><span class="track"></span></label></div></div>
+        <div class="set-row"><div><span class="label">“Full video” line</span><div class="desc">When the full video is on YouTube, new posts get a line about it, above the hashtags: the link on YouTube (in the description) and Facebook, the channel and the video's title on Instagram, where links can't be tapped.</div></div>
+          <div class="ctl"><div class="switches">${PLATS.map(p => `<label class="switch"><input type="checkbox" name="${p}_full_video_line" ${s[p + '_full_video_line'] !== false ? 'checked' : ''} aria-label="Full video line on ${NAMES[p]}"><span class="track"></span>${NAMES[p]}</label>`).join('')}</div></div></div>
         <div class="set-row"><div><span class="label">Instagram: lighter copy of big clips</span><div class="desc">Clips over 20 MB go to Instagram as a copy of about 16 MB. Meta's upload server often drops big files; Instagram makes every Reel smaller anyway. YouTube and Facebook always get the original.</div></div>
           <div class="ctl"><label class="switch"><input type="checkbox" name="ig_light" ${s.ig_light !== false ? 'checked' : ''} aria-label="Send Instagram a lighter copy of big clips"><span class="track"></span></label></div></div>
         <div class="set-row"><div><label class="label" for="s-late">Instagram, if this computer was off</label><div class="desc">Instagram can't schedule by itself, so PostKaro publishes at the time.</div></div>
@@ -1262,7 +1262,7 @@ function wireAccounts() {
       youtube_made_for_kids: f.get('youtube_made_for_kids') === 'true',
       youtube_visibility: f.get('youtube_visibility'), youtube_category: f.get('youtube_category'),
       youtube_notify_subscribers: f.get('youtube_notify_subscribers') === 'on',
-      youtube_full_video_line: f.get('youtube_full_video_line') === 'on', late: f.get('late'),
+      ...Object.fromEntries(PLATS.map(p => [p + '_full_video_line', f.get(p + '_full_video_line') === 'on'])), late: f.get('late'),
       ig_light: f.get('ig_light') === 'on',
     };
     try { await busy($('#sets-save'), () => api('/settings', 'PUT', body)); toast('Saved.', 'ok'); loadState(); }

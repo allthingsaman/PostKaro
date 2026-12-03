@@ -43,7 +43,7 @@ ClipKaro writes it to `output/<project>/post.json` after editing. Then
 |---|---|
 | `postkit` | Format version. PostKaro refuses a higher number than it knows and says to update. |
 | `source.channel` | Whose video the clips come from. If it isn't in "My channels" (Accounts page), PostKaro shows a copyright warning. |
-| `source.url` | The full video, used for the "Full video: link" line in YouTube descriptions. |
+| `source.url` | The full video. When it is a YouTube video, PostKaro adds a "Full video" line to every post (0.14): the link on YouTube and Facebook, `source.channel` and the video's `title` on Instagram. |
 
 **Which account (0.13).** PostKaro picks the account by name when the kit is added: a `kit.json` next to
 `post.json` with `"brand": "mychannel"` (ClipKaro writes it when a video is made with a brand) picks the account
@@ -79,9 +79,12 @@ YouTube link. Nothing matching: the default account.
 
 | Platform | What PostKaro uses |
 |---|---|
-| YouTube | Title = `title`. Description = `caption`, plus "Full video: link". |
+| YouTube | Title = `title`. Description = `caption`. |
 | Instagram | Caption = `caption` without `#shorts`, keeping only the first 5 hashtags. |
 | Facebook | Caption = `caption` without `#shorts`. |
+
+Then, with the platform's text from `text` or from this table, each post gets the "Full video" line above its
+last hashtags (0.14), except a `"kind": "long"` video and a clip with `"after"` (they carry their own link).
 
 **Adding the same project again** is safe:
 - clips already in PostKaro keep any changes you made on the page;

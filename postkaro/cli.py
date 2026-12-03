@@ -135,6 +135,18 @@ def cmd_stats(a):
         print(f"   ! {g['platform']}: no {g['what']} yet ({g['posts']} post(s)): {how}")
 
 
+def cmd_full_video(a):
+    """0.14: the "Full video" line on the posts of the videos added before (new ones get it by themselves)."""
+    res = kit.add_full_video_lines(dry=a.dry)
+    print('Would add' if a.dry else 'Added', 'the "Full video" line to the posts not uploaded yet:')
+    for p, n in res.items():
+        print(f"  {settings.NAMES[p]:<9} {n['added']:>4} {'would get it' if a.dry else 'got it'}, {n['had']} had it already, "
+              f"{n['none']} have no full video on YouTube (or the switch is off)"
+              + (f", {n['long']} would be too long with it" if n['long'] else ''))
+    if a.dry:
+        print('Nothing was changed. Run it again without --dry to add it.')
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog='python run.py', description='PostKaro: post your clips from this laptop.')
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -152,12 +164,14 @@ def main(argv=None):
     st = sub.add_parser('stats', help='read how the live posts did (views, watched %%, shares); --json for ClipKaro')
     st.add_argument('--all', action='store_true', help='read every live post now, not only the due ones')
     st.add_argument('--json', action='store_true', help='print the results as JSON (ClipKaro reads them)')
+    fv = sub.add_parser('full-video', help='add the "Full video" line to the posts of videos added before')
+    fv.add_argument('--dry', action='store_true', help='only count, change nothing')
     sv = sub.add_parser('service', help='start PostKaro by itself at login: on / off / status')
     sv.add_argument('action', choices=['on', 'off', 'status'])
     a = p.parse_args(argv)
     try:
         {'serve': cmd_serve, 'open': cmd_open, 'link': cmd_link, 'status': cmd_status, 'check': cmd_check,
-         'service': cmd_service, 'post-now': cmd_post_now, 'stats': cmd_stats}[a.cmd](a)
+         'service': cmd_service, 'post-now': cmd_post_now, 'stats': cmd_stats, 'full-video': cmd_full_video}[a.cmd](a)
     except ValueError as e:
         print(f'[X] {e}')
         sys.exit(1)

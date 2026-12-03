@@ -19,7 +19,10 @@ DEFAULTS = {
     'youtube_notify_subscribers': True,
     'youtube_category': '24',        # Entertainment. 22 = People & Blogs, 27 = Education, 20 = Gaming
     'youtube_visibility': 'public',  # public / unlisted / private
-    'youtube_full_video_line': True,  # add "Full video: <link>" to YouTube descriptions
+    # 0.14: a "Full video" line on new posts when the full video is on YouTube (kit.full_video_line)
+    'youtube_full_video_line': True,    # in the description: the link
+    'instagram_full_video_line': True,  # in the caption: the channel and the title (links can't be tapped)
+    'facebook_full_video_line': True,   # in the caption: the link
     'late': 'ask',                   # Instagram when the laptop was off at posting time: ask / post
     'late_grace_min': 15,            # minutes late that still count as on time
     'ig_light': True,                # 0.12.1: clips over 20 MB go to Instagram as a lighter copy (igcopy.py)

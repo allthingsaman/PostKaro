@@ -6,12 +6,14 @@ PostKaro reads either
     so older ClipKaro runs can be posted too.
 
 Text for each platform comes from the kit when it has some, otherwise from the clip's title and caption:
-  YouTube    title = clip title; description = caption (+ "Full video: <link>")
+  YouTube    title = clip title; description = caption
   Instagram  caption = caption without #shorts, at most 5 hashtags
   Facebook   caption = caption without #shorts
+Then (0.14) each gets a "Full video" line when the full video is on YouTube (full_video_line).
 """
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -89,9 +91,7 @@ def default_text(c, source_url, s=None):
     yt, ig, fb = t.get('youtube') or {}, t.get('instagram') or {}, t.get('facebook') or {}
     desc = yt.get('description')
     if desc is None:
-        desc = cap
-        if source_url and s.get('youtube_full_video_line') and source_url not in desc:
-            desc = f'{desc}\n\nFull video: {source_url}'
+        desc = cap                                  # 0.14: the "Full video" line is added by full_video_line
     return {'youtube': ((yt.get('title') or title)[:100], desc),
             'instagram': ('', ig.get('caption') or rules.drop_tags(cap, keep=rules.LIMITS['instagram']['hashtags'])),
             'facebook': ('', fb.get('caption') or rules.drop_tags(cap))}
@@ -113,6 +113,7 @@ def import_kit(path):
                                                        k['channel_url'], k['source_url'], db.iso(db.now())))
     auto = auto_accounts(k['kit'], k['channel'], k['source_url']) or {}     # 0.13: new posts go to the account named like the
     picks = {p: auto[p]['account_id'] for p in settings.NAMES if auto.get(p)}   # brand / channel (None: default)
+    full = {x: k[x] for x in ('source_url', 'channel', 'channel_url', 'title')}   # 0.14: for the "Full video" line
     for c in k['clips']:
         f = Path(c['file'])
         if not f.exists():
@@ -147,6 +148,8 @@ def import_kit(path):
                 continue
             # a video the platform can't take (too long for a Facebook Reel) starts unticked; text can be fixed
             hard = rules.media_problems(plat, clip)
+            if kind != 'long' and not c.get('after'):  # a long video is the full video; a teaser has its own link
+                body = with_full_video(plat, body, full, picks.get(plat) or default_account(plat), s)
             db.run('INSERT INTO posts (clip_id, platform, enabled, title, body, state, account, updated) '
                    'VALUES (?, ?, ?, ?, ?, "draft", ?, ?)', (cid, plat, int(not hard), title, body, picks.get(plat),
                                                              db.iso(db.now())))
@@ -170,6 +173,141 @@ def link_after(bid, clips):
         db.run('UPDATE posts SET after_post=?, note=? WHERE clip_id=? AND after_post IS NULL',
                (dep['id'], f'Goes out after the {name} video of clip {a["clip"]} is public, with its link where the text '
                            'says {youtube_link}.', me['id']))
+
+
+# ---------- 0.14: the "Full video" line ----------
+
+UNSENT = ('draft', 'scheduled', 'failed', 'missed')    # a missed post counts only when it was never uploaded
+TAIL_TAGS = re.compile(r'(?:(?:^|\s+)#[^\s#]+)+\s*$')
+
+
+def default_account(platform):
+    a = db.active_account(platform)
+    return a and a['account_id']
+
+
+def youtube_video(url):
+    """A link to one YouTube video (youtu.be, watch, live, shorts), not a channel page."""
+    if not from_youtube(url):
+        return False
+    u = urlparse(url)
+    if (u.hostname or '').lower() == 'youtu.be':
+        return bool(u.path.strip('/'))
+    return (u.path == '/watch' and 'v=' in u.query) or u.path.startswith(('/live/', '/shorts/'))
+
+
+def channel_id(url):
+    m = re.search(r'/channel/(UC[\w-]{22})', url or '')
+    return m.group(1) if m else None
+
+
+def same_channel(account_id, b):
+    """Does the YouTube channel a Short goes to hold the full video? By the channel's id, else by its name."""
+    if not account_id:
+        return False
+    cid = channel_id(b.get('channel_url'))
+    if cid:
+        return cid == account_id
+    a = next((x for x in db.accounts('youtube') if x['account_id'] == account_id), None)
+    return bool(a and b.get('channel') and squash(a['name']) == squash(b['channel']))
+
+
+def short_title(title, most=80):
+    """The full video's title for Instagram, where it is what viewers search for: the part before "|"."""
+    t = re.split(r'\s*\|+\s*', (title or '').strip())[0].strip()
+    if len(t) > most:
+        t = t[:most].rsplit(' ', 1)[0].rstrip(' ,.-:') + '…'
+    return t
+
+
+def full_video_line(platform, b, account_id=None, s=None):
+    """The "Full video" line of one post, or '' (switched off, or the full video is not a YouTube video: a Twitch
+    stream's recording is deleted after a few weeks). b: the video (source_url, channel, channel_url, title).
+    account_id: the YouTube channel the Short goes to; on the full video's own channel the channel is not named.
+      YouTube    🎬 Full video: <link>   /   🎬 Full video at <channel> channel: <link>
+      Facebook   🎬 Full video at <channel> channel: <link>
+      Instagram  🎬 Full video at <channel> channel on YouTube: "<title>"   (links can't be tapped there)"""
+    s = s or settings.load()
+    url = (b.get('source_url') or '').strip()
+    if not s.get(f'{platform}_full_video_line') or not youtube_video(url):
+        return ''
+    ch = ' '.join((b.get('channel') or '').split())
+    at = f' at {ch}' + ('' if ch.lower().endswith('channel') else ' channel') if ch else ''
+    if platform == 'instagram':
+        t = short_title(b.get('title'))
+        return f'🎬 Full video{at} on YouTube' + (f': "{t}"' if t else '')
+    if platform == 'youtube' and same_channel(account_id, b):
+        at = ''
+    return f'🎬 Full video{at}: {url}'
+
+
+def has_full_video(body, url):
+    return '🎬 Full video' in (body or '') or bool(url and url in (body or ''))
+
+
+def add_line(body, line):
+    """The line on its own, above the hashtags at the end (they stay last)."""
+    body = (body or '').rstrip()
+    m = TAIL_TAGS.search(body)
+    text, tags = (body[:m.start()].rstrip(), body[m.start():].strip()) if m else (body, '')
+    return '\n\n'.join(x for x in (text, line, tags) if x)
+
+
+def fits(platform, body):
+    lim = rules.LIMITS[platform]
+    if platform == 'youtube':
+        return len(body.encode('utf-8')) <= lim['desc_bytes']
+    return len(body) <= lim['caption']
+
+
+def with_full_video(platform, body, b, account_id=None, s=None):
+    """The text with its "Full video" line; as it was when it has one already, when there is none, or when the
+    line would make it too long for the platform."""
+    line = full_video_line(platform, b, account_id, s)
+    if not line or has_full_video(body, b.get('source_url')):
+        return body
+    new = add_line(body, line)
+    return new if fits(platform, new) else body
+
+
+def add_full_video_lines(dry=False, s=None):
+    """0.14, once for the videos added before: the "Full video" line on every post not uploaded yet (a draft,
+    scheduled, failed, or missed and never uploaded). Uploaded and live posts, long videos and teasers are left
+    as they are; a text that has the line keeps it as it is, and the rest of every text stays. Safe to repeat.
+    Returns {platform: {'added', 'had', 'none', 'long'}}: given the line, had it already, no line for it (the full
+    video is not on YouTube, or the switch is off), too long with it."""
+    s = s or settings.load()
+    default = {p: default_account(p) for p in settings.NAMES}
+    q = ','.join('?' * len(UNSENT))
+    rows = db.rows(f"SELECT p.id, p.platform, p.body, p.state, p.remote_id, p.account, b.source_url, b.channel, "
+                   f"b.channel_url, b.title FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
+                   f"WHERE p.state IN ({q}) AND p.after_post IS NULL AND COALESCE(c.kind, '') != 'long' "
+                   f"AND NOT (p.state='missed' AND p.remote_id IS NOT NULL) ORDER BY p.id", UNSENT)
+    out = {p: {'added': 0, 'had': 0, 'none': 0, 'long': 0} for p in settings.NAMES}
+    con = None if dry else db.connect()
+    try:
+        for r in rows:
+            n = out[r['platform']]
+            line = full_video_line(r['platform'], r, r['account'] or default[r['platform']], s)
+            if not line:
+                n['none'] += 1
+            elif has_full_video(r['body'], r['source_url']):
+                n['had'] += 1
+            elif not fits(r['platform'], add_line(r['body'], line)):
+                n['long'] += 1
+            elif dry:
+                n['added'] += 1
+            else:
+                with con:                           # only if nothing changed it meanwhile (the page, the worker)
+                    done = con.execute('UPDATE posts SET body=?, updated=? WHERE id=? AND state=? AND body IS ?',
+                                       (add_line(r['body'], line), db.iso(db.now()), r['id'], r['state'],
+                                        r['body'])).rowcount
+                if done:
+                    n['added'] += 1
+    finally:
+        if con:
+            con.close()
+    return out
 
 
 # ---------- 0.13: which of your accounts a video's clips go to ----------
