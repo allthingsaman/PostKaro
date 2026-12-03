@@ -170,7 +170,8 @@ own, just above the hashtags. Only the text changes; the clip itself stays as it
 live, like "under 1 hour" or "about 3 days". It turns red if the time has already passed.
 
 **5. Press Schedule.** The blue button says how many posts it will schedule. Press it **once**.
-A window shows what is about to happen before anything goes out (0.13.1):
+A window shows what is about to happen before anything goes out (0.13.1). It fits the screen (0.14.1): only
+the list of posts scrolls and the buttons stay in view; on a small screen the whole window scrolls instead.
 - **When:** which posts go out right away, the first and last time, the gap between them, and how
   soon the first one goes live.
 - **Where:** each platform with its number of posts and the account they go to. **Mixed** (highlighted)

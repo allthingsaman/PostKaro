@@ -147,9 +147,19 @@ function dialog(html, onOk) {
     $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close());
     d.onclose = () => resolve(result);
     d.showModal();
+    fitSched(d);
     ($('[autofocus]', d) || $('[data-cancel]', d))?.focus();
   });
 }
+// 0.14: Schedule's window has one scroll bar at most: the list of posts scrolls on its own while the rest fits the
+// screen; when it doesn't (a short screen, many warnings), the whole window scrolls instead and the list doesn't
+function fitSched(d) {
+  const b = $('.sched-confirm', d);
+  if (!b) return;
+  b.classList.remove('sched-tall');
+  if (b.scrollHeight > b.clientHeight + 1) b.classList.add('sched-tall');
+}
+addEventListener('resize', () => { const d = $('#modal'); if (d?.open) fitSched(d); });
 function confirmDialog({title, body, ok = 'Confirm', danger = false}) {
   return dialog(`<div class="modal-body"><h2 id="modal-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ''}</div>
     <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancel</button>
@@ -718,11 +728,11 @@ function schedConfirmHTML(posts, auto) {
   const who = noTime ? (n - noTime === 1 ? 'The other one goes' : `The other ${n - noTime} go`) : n === 1 ? 'It goes' : `They go`;
   const when = [
     noTime ? `<b>${noTime === n ? (n === 1 ? 'It goes' : `All ${n} go`) : `${noTime} go${noTime === 1 ? 'es' : ''}`}</b> out as soon as you press Schedule.` : '',
-    times.length === 1 ? `${who} out at <b>${esc(whenText(times[0]))}</b>${soon ? `, ${esc(soon)}` : ''}.` : times.length
-      ? `${who} out from <b>${esc(whenText(times[0]))}</b> to <b>${esc(whenText(times[times.length - 1]))}</b>, ${even
-        ? `one every <b>${fmtGap(gaps[0])}</b>` : `<b>${fmtGap(Math.min(...gaps))}</b> to <b>${fmtGap(Math.max(...gaps))}</b> apart`}${
+    times.length === 1 ? `${who} out at <b class="sched-t">${esc(whenText(times[0]))}</b>${soon ? `, ${esc(soon)}` : ''}.` : times.length
+      ? `${who} out from <b class="sched-t">${esc(whenText(times[0]))}</b> to <b class="sched-t">${esc(whenText(times[times.length - 1]))}</b>, ${even
+        ? `one every <b class="sched-t">${fmtGap(gaps[0])}</b>` : `<b class="sched-t">${fmtGap(Math.min(...gaps))}</b> to <b class="sched-t">${fmtGap(Math.max(...gaps))}</b> apart`}${
         soon ? `; the first ${esc(soon)}` : ''}.` : '',
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).map(s => `<p>${s}</p>`).join('');
   // where, and what looks wrong
   const warns = [];
   if (late.length) warns.push(`${nums(late)} ${late.length === 1 ? 'has a time that has' : 'have times that have'} passed: PostKaro skips ${
@@ -759,11 +769,11 @@ function schedConfirmHTML(posts, auto) {
         `<span class="pf ${x.plat}">${icon(x.plat, 13)}</span>`}<span class="sr-only">${NAMES[x.plat]}: </span>${esc(x.name)}</span>`).join('')}</span></li>`;
   }).join('');
   return `<div class="modal-body sched-confirm"><h2 id="modal-title">Schedule ${n} post${n === 1 ? '' : 's'}?</h2>
-      <section><h3>When</h3><p>${when}</p>${posts.some(x => x.plat === 'instagram' && x.when)
-        ? '<p class="sched-note">Instagram posts need this computer on at their times: PostKaro publishes them then.</p>' : ''}</section>
-      <section><h3>Where</h3><ul class="sched-where">${where}</ul></section>
+      <section class="sched-row"><h3>When</h3><div class="sched-what">${when}${posts.some(x => x.plat === 'instagram' && x.when)
+        ? '<p class="sched-note">Instagram posts need this computer on at their times: PostKaro publishes them then.</p>' : ''}</div></section>
+      <section class="sched-row"><h3>Where</h3><ul class="sched-where">${where}</ul></section>
       ${warns.length ? `<div class="sched-warns">${warns.map(w => `<div class="notice warn">${icon('triangle-alert')}<span>${w}</span></div>`).join('')}</div>` : ''}
-      <section><h3>Every post</h3><ol class="sched-list">${list}</ol></section></div>
+      <section class="sched-every"><h3>Every post</h3><ol class="sched-list">${list}</ol></section></div>
     <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
       <button type="submit" class="btn btn-primary">${icon('send', 16)}Schedule ${n} post${n === 1 ? '' : 's'}</button></div>`;
 }

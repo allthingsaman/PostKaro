@@ -263,6 +263,11 @@ likes and comments read with the existing logins; the rest waits for the API swi
 The real platform calls can only be tested with real accounts (docs/connect-accounts.md, Part C).
 
 ## The page's look
+- **Schedule's window (0.14.1, `schedConfirmHTML`, `fitSched`):** at most one scroll bar. The dialog is a flex
+  column no taller than the screen; the list of posts takes the room left and scrolls. When the rest doesn't fit
+  (a short screen, many warnings), `fitSched` adds `.sched-tall` on opening and on resize: the window's middle
+  scrolls and the list doesn't. `.sched-list` is `position: relative` so its hidden screen-reader names stay inside
+  it: before, they were placed against the dialog and stretched it far below its buttons (the empty scroll).
 - **Since 0.4 the page looks like a classic ledger** (made with the Hallmark design skill, theme "Loom",
   in its darker "oat" colours): beige paper, dark ink, thin lines, deep indigo, and rounded switches.
   Big headings and numbers use the Libre Caslon serif; everything else uses Hanken Grotesk. The Queue
