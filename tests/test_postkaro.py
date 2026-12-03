@@ -493,6 +493,13 @@ class TestNumbers(Base):
         week = {'views': 300, 'week': {'engaged_views': 250, 'avg_view_pct': 92.5, 'shares': 5, 'days': 7.0}}
         self.assertEqual(stats.numbers(week), {'reach': 250, 'watched_pct': 92.5, 'shares_per_1k': 20.0,
                                                'likes': None, 'comments': None})
+        # 0.14.2: YouTube's 7-day report says 0 while its own counter has views: the counter, never "0 views"
+        empty = {'views': 7, 'likes': 1, 'comments': 0, 'week': {'views': 0, 'engaged_views': 0, 'avg_view_pct': 0,
+                                                                 'shares': 0, 'likes': 0, 'days': 7.0}}
+        self.assertEqual(stats.numbers(empty), {'reach': 7, 'watched_pct': None, 'shares_per_1k': None, 'likes': 1,
+                                                'comments': 0, 'likes_per_1k': 142.86})
+        nothing = {'views': 0, 'week': {'views': 0, 'avg_view_pct': 0, 'shares': 0, 'days': 2.0}}
+        self.assertEqual(stats.numbers(nothing)['reach'], 0)                 # really no views: 0 stays 0
 
     def test_a_failed_read_is_kept_but_not_used(self):
         ids, now = self.live_posts()

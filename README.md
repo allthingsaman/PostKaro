@@ -268,7 +268,9 @@ cancel it first (Queue); a live post stays as it is.
 
 Every live post shows its numbers on **Posted** (views, how much of it people watched, shares, likes), read
 back about 1, 3, 7 and 28 days after it went live. ClipKaro uses them to learn which clips do well on your
-channels (`python run.py learn` in ClipKaro).
+channels (`python run.py learn` in ClipKaro). The first reading comes about 12 hours after a post goes live. A
+post 7 or more days old shows its day 7 reading ("day 7" at the end), so clips are compared at the same age;
+today's total is in YouTube Studio or the app. "Watched 45%" means each view watched 45% of the clip on average.
 
 What PostKaro can read depends on your logins. Likes and comments always work. For the rest, one step each
 (the Posted page tells you when it's needed):

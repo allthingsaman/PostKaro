@@ -101,8 +101,12 @@ def best(rs):
 
 def numbers(d):
     """The three numbers ClipKaro learns from, from one reading: reach, watched %, shares per 1,000 views.
-    YouTube's first-7-days numbers (when there) win over its lifetime counts."""
+    YouTube's first-7-days numbers (when there) win over its lifetime counts, except when that report has no views
+    while YouTube's own counter has some (0.14.2: a Short with very few views, or a reading before the report is
+    ready): then the counter's views, likes and comments, and no watched % or shares rather than a wrong 0."""
     week = d.get('week') or {}
+    if week and not (week.get('engaged_views') or week.get('views')) and d.get('views'):
+        week = {}
     reach = (week.get('engaged_views') or week.get('views')) if week else (d.get('views') or d.get('reach'))
     pct = week.get('avg_view_pct') if week else d.get('avg_view_pct')
     shares = week.get('shares') if week else d.get('shares')

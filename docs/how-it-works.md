@@ -227,6 +227,9 @@ Readings go into the `stats` table (post, time, age in days, JSON). `stats.numbe
 day 7 into the three numbers ClipKaro learns from (reach, watched %, shares per 1,000 views; likes and comments
 per 1,000 stand in until shares can be read); `run.py stats --json` hands every live post's best reading to
 ClipKaro; `stats.gaps()` says once per platform what is missing and how to unlock it (Posted shows it).
+When YouTube's 7-day report has no views but `videos.list` counts some (a Short with very few views, or a
+reading before the report is ready), `numbers()` uses the counter's views, likes and comments, with no watched %
+or shares, instead of a wrong 0 (0.14.2).
 Measured on the owner's 392 live posts (23 November): YouTube views, likes and comments and Instagram / Facebook
 likes and comments read with the existing logins; the rest waits for the API switch and a Reconnect.
 
