@@ -834,3 +834,38 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 @media (max-width: 40rem) {
   .catchup { padding: var(--space-md); }
 }
+
+/* ---------- 0.15 hold: posts stopped until resumed. The ink banner (the owner's warning style), ochre marks ---------- */
+.held-note {
+  display: inline-flex; align-items: center; gap: var(--space-3xs); padding: 0 var(--space-2xs);
+  background: var(--color-warn); color: var(--color-ink); font-weight: 500;
+}
+.held-banner { align-items: center; flex-wrap: wrap; margin-bottom: var(--space-lg); padding: var(--space-md) var(--space-lg); font-size: var(--text-md); }
+.held-banner > span { flex: 1 1 24rem; min-width: 0; }
+.held-banner .btn-resume { background: var(--color-warn); border-color: var(--color-warn); color: var(--color-ink); }
+.notice.warn .btn-resume .ic { margin-top: 0; color: var(--color-ink); }   /* not the banner's ochre icon colour */
+.held-banner .btn-resume:hover { background: var(--color-accent-ink); border-color: var(--color-accent-ink); color: var(--color-ink); }
+.board .board-held .q-row .time { font: 500 var(--text-sm)/1.3 var(--font-body); white-space: nowrap; }
+/* the Hold window: what happens on each platform */
+.hold-plats { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); font-size: var(--text-sm); }
+.hold-plats li { display: flex; gap: var(--space-sm); align-items: flex-start; }
+.hold-plats li > span:last-child { padding-top: 1px; }
+.hold-plats .pf { flex: none; min-width: 7.5rem; }
+/* the Resume window: three ways to send them on */
+.choices { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-xs); min-width: 0; }
+.choice {
+  display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-rule); cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--color-ink); background: var(--color-paper-2); }
+.choice.off { cursor: not-allowed; }
+.choice.off b { color: var(--color-muted); }
+.choice input[type="radio"] { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--color-ink); }
+.choice > span { display: grid; gap: var(--space-2xs); min-width: 0; }
+.choice b { font-weight: 600; }
+.choice small { font-size: var(--text-sm); color: var(--color-muted); }
+.choice .input { max-width: 16rem; margin-top: var(--space-2xs); }
+@media (max-width: 40rem) {
+  .held-banner { padding: var(--space-md); }
+  .hold-plats li { flex-direction: column; gap: var(--space-2xs); }
+}

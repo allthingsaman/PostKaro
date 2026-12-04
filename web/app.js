@@ -191,12 +191,13 @@ function stateBadge(p) {
     case 'failed': return `<span class="badge bad">${icon('circle-x', 14)}Failed</span>`;
     case 'missed': return `<span class="badge warn" title="This computer was off at its time">${icon('triangle-alert', 14)}Missed</span>`;
     case 'cancelled': return `<span class="badge">Cancelled</span>`;
+    case 'held': return `<span class="badge warn" title="Goes nowhere until you resume it, also with this computer off">${icon('pause', 14)}On hold</span>`;
     default: return `<span class="badge">${esc(p.state)}</span>`;
   }
 }
 const ACTIONS = {
   scheduled: ['cancel'], processing: ['cancel'], waiting: ['cancel'], failed: ['retry', 'draft'],
-  missed: ['now', 'newtime', 'skip'], cancelled: ['draft'],
+  missed: ['now', 'newtime', 'skip'], cancelled: ['draft'], held: ['cancel'],
 };
 const ACT_LABEL = {cancel: 'Cancel', retry: 'Retry', draft: 'Back to drafts', now: 'Post now', newtime: 'New time', skip: 'Skip'};
 const ACT_ICON = {cancel: 'x', retry: 'rotate-ccw', draft: 'undo-2', now: 'send', newtime: 'calendar-clock', skip: 'chevron-right'};
@@ -208,6 +209,85 @@ function actionButtons(p) {
   }
   return btns.join('');
 }
+// ---- hold (0.15): stop scheduled posts from going out, and send them on later (hold.py)
+const HOLDABLE = ['scheduled', 'processing', 'waiting', 'missed', 'uploading', 'publishing'];
+const addMin = (local, m) => new Date(Date.parse(local + ':00Z') + m * 60000).toISOString().slice(0, 16);
+const minutesBetween = (a, b) => (Date.parse(b + ':00Z') - Date.parse(a + ':00Z')) / 60000;
+function heldBanner(held, all = false) {
+  const n = held.length;
+  return `<div class="notice warn held-banner" role="status">${icon('pause')}<span><b>${n} post${n === 1 ? '' : 's'} on hold</b>${
+    all ? '' : ' from this video'}: nothing goes out until you resume ${n === 1 ? 'it' : 'them'}, also with this computer off.</span>
+    <button type="button" class="btn btn-resume" id="resume">${icon('play', 15)}Resume…</button></div>`;
+}
+async function holdPosts(target, posts, btn, redraw) {
+  const n = posts.length, s = n === 1 ? '' : 's', of = p => posts.filter(x => x.platform === p).length;
+  const many = k => `${k} post${k === 1 ? '' : 's'}.`;
+  const lines = [
+    of('youtube') && ['youtube', `${many(of('youtube'))} If already uploaded, the video stays on YouTube as private, with its time taken off.`],
+    of('facebook') && ['facebook', `${many(of('facebook'))} If already uploaded, the reel is taken off Facebook and uploaded again when you resume.`],
+    of('instagram') && ['instagram', `${many(of('instagram'))} Nothing to undo: PostKaro just doesn't publish ${of('instagram') === 1 ? 'it' : 'them'}.`],
+  ].filter(Boolean);
+  const ok = await dialog(`<div class="modal-body hold-confirm"><h2 id="modal-title">Hold ${n} post${s}?</h2>
+      <p>${n === 1 ? 'It stops' : 'They stop'} where ${n === 1 ? 'it is' : 'they are'} and ${n === 1 ? 'goes' : 'go'} nowhere until you resume ${
+        n === 1 ? 'it' : 'them'}, even with this computer off. Posts already live stay live.</p>
+      <ul class="hold-plats">${lines.map(([p, t]) => `<li>${pf(p)}<span>${esc(t)}</span></li>`).join('')}</ul></div>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
+      <button type="submit" class="btn btn-primary">${icon('pause', 16)}Hold ${n} post${s}</button></div>`, () => true);
+  if (!ok) return;
+  try {
+    const r = await busy(btn, () => api('/hold', 'POST', target));
+    await loadState();
+    if (r.failed.length) {
+      toast(`${r.held} on hold. ${r.failed.length} could not be held and still go out: ` +
+        r.failed.map(f => `#${f.clip} ${NAMES[f.platform]}: ${f.why}`).join(' | '), 'bad', 30000);
+    } else {
+      toast(`${r.held} post${r.held === 1 ? '' : 's'} on hold. Nothing goes out until you resume ${r.held === 1 ? 'it' : 'them'}: ` +
+        'you can shut this computer down.', 'ok', 10000);
+    }
+  } catch (e) { toast(e.message, 'bad'); }
+  redraw();
+}
+async function resumePosts(target, held, btn, redraw) {
+  const n = held.length, s = n === 1 ? '' : 's';
+  const times = held.map(p => p.when).filter(Boolean).sort(), first = times[0], last = times[times.length - 1];
+  const late = held.filter(p => p.when && minutesBetween(S.now, p.when) < 2).length;
+  const span = (a, b) => !a ? 'right away' : a === b ? `at <b>${esc(whenText(a))}</b>` : `from <b>${esc(whenText(a))}</b> to <b>${esc(whenText(b))}</b>`;
+  const soon = new Date(Math.ceil((Date.parse(S.now + ':00Z') / 60000 + 10) / 15) * 15 * 60000).toISOString().slice(0, 16);
+  const pending = dialog(`<div class="modal-body resume-pick"><h2 id="modal-title">Resume ${n} post${s}?</h2>
+      <fieldset class="choices"><legend class="sr-only">How to send them on</legend>
+        <label class="choice ${late ? 'off' : ''}"><input type="radio" name="mode" value="keep" ${late ? 'disabled' : 'checked'}>
+          <span><b>Keep their times</b><small>${late ? `${late} of their times ${late === 1 ? 'has' : 'have'} passed.`
+            : `${n === 1 ? 'It goes' : 'They go'} out ${span(first, last)}.`}</small></span></label>
+        <label class="choice"><input type="radio" name="mode" value="move" ${late ? 'checked' : ''}>
+          <span><b>Move them</b><small>The first goes at this time, the rest keep their gaps: <span id="rs-span"></span>.</small>
+            <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>
+        <label class="choice"><input type="radio" name="mode" value="drafts">
+          <span><b>Back to drafts</b><small>Pick new times on the Post page (Spread, Plan for me). A video waiting on YouTube is removed.</small></span></label>
+      </fieldset></div>
+    <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
+      <button type="submit" class="btn btn-primary">${icon('play', 16)}Resume</button></div>`,
+    form => ({mode: form.mode.value, start: form.start.value}));
+  const startEl = $('#modal [name="start"]');
+  const preview = () => {                             // where "Move them" puts the first and the last
+    const st = startEl.value || S.now;
+    $('#rs-span').innerHTML = first ? span(st, addMin(last, minutesBetween(first, st))) : span(st, st);
+  };
+  startEl.addEventListener('input', () => { $('#modal [value="move"]').checked = true; preview(); });
+  preview();
+  const pick = await pending;
+  if (!pick) return;
+  try {
+    const r = await busy(btn, () => api('/resume', 'POST', {...target, mode: pick.mode, start: pick.mode === 'move' ? pick.start : null}));
+    await loadState();
+    const msg = pick.mode === 'drafts' ? `${r.resumed} back in drafts.` : `${r.resumed} post${r.resumed === 1 ? '' : 's'} back in the Queue.`;
+    if (r.failed.length) {
+      toast(`${msg} ${r.failed.length} could not be resumed and stay on hold: ` +
+        r.failed.map(f => `#${f.clip} ${NAMES[f.platform]}: ${f.why}`).join(' | '), 'bad', 30000);
+    } else toast(msg, 'ok');
+  } catch (e) { toast(e.message, 'bad'); }
+  redraw();
+}
+
 async function postAct(id, act, btn) {
   try {
     if (act === 'newtime') {
@@ -237,7 +317,7 @@ async function loadState() {
     const tip = a ? `${NAMES[p]}: ${a.name}${a.problem ? ' · ' + a.problem : ''}` : `${NAMES[p]}: not connected`;
     return `<span class="mark ${st} ${p}" title="${esc(tip)}">${icon(p, 15)}</span>`;
   }).join('');
-  const n = ['scheduled', 'uploading', 'processing', 'waiting', 'publishing', 'missed'].reduce((t, k) => t + (S.counts[k] || 0), 0);
+  const n = ['scheduled', 'uploading', 'processing', 'waiting', 'publishing', 'missed', 'held'].reduce((t, k) => t + (S.counts[k] || 0), 0);
   $('#qcount').textContent = n || '';
   $('#qcount').classList.toggle('warn', !!S.counts.missed);          // ochre on ink: some missed their time
   $('#qcount').setAttribute('aria-label', S.counts.missed ? `posts waiting, ${S.counts.missed} missed` : 'posts waiting');
@@ -307,7 +387,8 @@ async function home() {
         <a class="row vrow" href="#/post/${b.id}">
           ${b.first_clip ? thumb(`/media/thumb/${b.first_clip}`) : '<span class="thumb"></span>'}
           <span class="grow"><span class="title">${esc(b.title || b.project)}</span>
-            <span class="sub">${b.channel ? `<span>${esc(b.channel)}</span>` : ''}<span>${b.clips} clip${b.clips === 1 ? '' : 's'}</span>${b.created ? `<span>Added ${esc(dayLabelUtc(b.created))}</span>` : ''}</span></span>
+            <span class="sub">${b.channel ? `<span>${esc(b.channel)}</span>` : ''}<span>${b.clips} clip${b.clips === 1 ? '' : 's'}</span>${b.created ? `<span>Added ${esc(dayLabelUtc(b.created))}</span>` : ''}${
+              b.held ? `<span class="held-note">${icon('pause', 13)}${b.held} on hold</span>` : ''}</span></span>
           ${fig(1, b.drafts, 'to schedule')}${fig(2, b.scheduled, 'scheduled')}${fig(3, b.live, 'live', 'live')}${fig(4, b.failed, 'failed', 'bad')}
           <span class="go">${icon('chevron-right')}</span>
         </a>`).join('')}</div>`
@@ -411,6 +492,8 @@ function batchTo(p, drafts, auto) {
 async function batchPage(id) {
   const b = await api('/batch/' + id);
   const live = b.clips.filter(c => !c.removed), removed = b.clips.filter(c => c.removed);
+  const posts = live.flatMap(c => Object.values(c.posts).map(p => ({...p, no: c.no})));
+  const holdable = posts.filter(p => HOLDABLE.includes(p.state)), held = posts.filter(p => p.state === 'held');
   clearInterval(timer);                                  // a redraw keeps one refresh timer, not one more each time
   $('#main').innerHTML = `
     <div class="sticky-head">
@@ -420,11 +503,13 @@ async function batchPage(id) {
           <span>${live.length} clip${live.length === 1 ? '' : 's'}</span>
           ${b.source_url ? `<a class="link" href="${esc(b.source_url)}" target="_blank" rel="noopener">Full video</a>` : ''}</div></div>
         <div class="actions">
+          ${holdable.length ? `<button class="btn" id="hold" title="Stop this video's scheduled posts from going out until you resume them, also on YouTube and Facebook, which otherwise post by themselves">${icon('pause', 16)}Hold ${holdable.length}</button>` : ''}
           <button class="btn" id="plan" title="Fill in times: your usual time on each platform, best clips first">${icon('calendar-clock', 16)}Plan for me</button>
           <button class="btn btn-primary" id="sched">${icon('send', 16)}<span id="sched-label">Schedule</span></button>
         </div></div>
       ${spreadRow(b.last_post)}
     </div>
+    ${held.length ? heldBanner(held) : ''}
     ${batchBar(live, b.auto)}
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
@@ -436,6 +521,8 @@ async function batchPage(id) {
       <div class="list">${removed.map(c => `<div class="row"><span class="grow"><span class="title">#${c.no} ${esc(c.title)}</span></span>
         <button class="btn btn-sm" data-restore="${c.id}">${icon('undo-2', 14)}Restore</button></div>`).join('')}</div></details></section>` : ''}`;
   wireBatch(id, b, live);
+  $('#hold')?.addEventListener('click', e => holdPosts({batch: Number(id)}, holdable, e.currentTarget, () => batchPage(id)));
+  $('#resume')?.addEventListener('click', e => resumePosts({batch: Number(id)}, held, e.currentTarget, () => batchPage(id)));
   $$('[data-batch-plat][data-mixed="1"]').forEach(i => { i.indeterminate = true; });
   $$('[data-batch-plat]').forEach(inp => inp.onchange = async () => {
     try {
@@ -933,9 +1020,10 @@ const MISSED_SHOWN = 5;                  // the missed posts fold up after these
 let queueAllMissed = false;
 async function queuePage() {
   const [list] = await Promise.all([api('/queue'), loadState()]);   // the catch-up bar reads S.catchup
-  const missed = list.filter(p => p.state === 'missed');
+  const missed = list.filter(p => p.state === 'missed'), held = list.filter(p => p.state === 'held');
+  const holdable = list.filter(p => HOLDABLE.includes(p.state));
   const groups = [];
-  for (const p of list.filter(p => p.state !== 'missed')) {
+  for (const p of list.filter(p => p.state !== 'missed' && p.state !== 'held')) {
     const d = p.when ? dayLabel(p.when) : 'Now';
     if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
     groups[groups.length - 1].items.push(p);
@@ -950,14 +1038,20 @@ async function queuePage() {
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Queue</h1>
       <p class="lead">Posts waiting for their time. YouTube and Facebook go live by themselves; Instagram needs this
-        computer on at its time.</p></div></div>
+        computer on at its time.</p></div>
+      ${holdable.length ? `<div class="actions"><button class="btn" id="hold-all" title="Stop every scheduled post from going out until you resume them, also on YouTube and Facebook">${icon('pause', 16)}Hold everything</button></div>` : ''}</div>
+    ${held.length ? heldBanner(held, true) : ''}
     ${catchupBar(S.catchup)}
-    ${groups.length || missed.length ? `<div class="board">${QHEAD}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
+    ${groups.length || missed.length || held.length ? `<div class="board">${QHEAD}${held.length ? `<section class="board-day board-held">
+      <h2 class="board-date">On hold <span class="count-label">${held.length}</span></h2>
+      <div class="list">${held.map(p => qRow(p, whenText(p.when))).join('')}</div></section>` : ''}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
       <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}${missedDay}</div>`
       : `<div class="empty"><h2>Nothing waiting</h2>
           <p>Scheduled posts show up here until they go live.</p>
           <a class="btn" href="#/">${icon('arrow-left', 14)}Go to Post</a></div>`}`;
   $('#q-more')?.addEventListener('click', () => { queueAllMissed = !queueAllMissed; queuePage(); });
+  $('#hold-all')?.addEventListener('click', e => holdPosts({all: true}, holdable, e.currentTarget, queuePage));
+  $('#resume')?.addEventListener('click', e => resumePosts({all: true}, held, e.currentTarget, queuePage));
   $('#cu-start')?.addEventListener('click', e => catchupStart(e.currentTarget));
   $('#cu-gap')?.addEventListener('change', () => { if (S.catchup?.on) catchupStart(null); });
   $('#cu-pause')?.addEventListener('click', async e => {

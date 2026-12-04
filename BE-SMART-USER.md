@@ -36,6 +36,11 @@ Adding the same project again is safe: your changes on the page stay, new clips 
 YouTube and Facebook go live by themselves, laptop off or not. Away at that time? On the Accounts page set
 "Instagram, if this computer was off" to **"Post it when the computer is back on"**.
 
+**Shutting the laptop down for the night, or want the rest of a video's posts to wait?** Press **Hold** on that
+video's Post page (or **Hold everything** on the Queue) before you go. Nothing goes out, not even YouTube and
+Facebook, which otherwise post by themselves. Next day press **Resume…** and pick **Move them**: the first goes when
+you say, the rest keep their gaps. Better than letting Instagram posts go Missed.
+
 **Many posts missed?** Don't press Post now on each one. On the Queue page, pick **One every** (1 hour is a good
 start) and press **Start catch-up**. PostKaro sends the first right away, then one per gap whenever the laptop is
 on, and carries on by itself after a restart.
@@ -109,6 +114,8 @@ ClipKaro). Give PostKaro the extra permissions the Posted page asks for once: mo
 - **Don't move or delete a clip's file before its posts are live**: PostKaro uploads from that file ("Video file not
   found"). Clean up in ClipKaro or EditKaro after posting.
 - **Don't press Schedule twice**: once is enough; the Queue shows what's waiting.
+- **Don't cancel and schedule again just to pause posts**: press **Hold**, then **Resume…** (0.15). It keeps every
+  post's text and account, and the order of the clips.
 - **Don't edit an uploaded Instagram post's text at the last minute** unless needed: Instagram can't change it, so
   PostKaro uploads it again.
 

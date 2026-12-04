@@ -1675,3 +1675,297 @@ class TestLongVideoPlatforms(unittest.TestCase):
             self.assertEqual(bytes(got), bytes(range(25)))                          # every byte, in order
             self.assertTrue(all(u.startswith(meta.GRAPH_VIDEO + '/P1/videos') for u, _ in calls))
             self.assertEqual([p for _, p in calls], ['start', 'transfer', 'transfer', 'transfer', 'finish'])
+
+
+class TestHold(Base):
+    """0.15: Hold stops scheduled posts from going out, also on YouTube and Facebook (which post by themselves);
+    Resume sends them on: at their times, moved to a new start with the gaps kept, or back to drafts."""
+    NOW = datetime(2026, 11, 11, 10, 0, tzinfo=UTC)
+
+    def setUp(self):
+        super().setUp()
+        from postkaro import hold
+        self.hold = hold
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        self.ids = {(r['platform'], r['no']): r['id'] for r in
+                    db.rows('SELECT p.id, p.platform, c.no FROM posts p JOIN clips c ON c.id=p.clip_id')}
+
+    def tick(self, now):
+        for f in self.fakes.values():
+            f.now = now
+        worker.tick(now)
+
+    def sched(self, platform, no, when):
+        pid = self.ids[(platform, no)]
+        db.update_post(pid, state='scheduled', when_utc=db.iso(when) if when else None)
+        return pid
+
+    def uploaded(self, hours=3):
+        """#1 on all three platforms, uploaded and waiting for its time (hours from NOW)."""
+        when = self.NOW + timedelta(hours=hours)
+        ids = [self.sched(p, 1, when) for p in ('youtube', 'facebook', 'instagram')]
+        self.tick(self.NOW)
+        self.tick(self.NOW + timedelta(seconds=20))
+        self.assertEqual([db.post(i)['state'] for i in ids], ['waiting'] * 3)
+        return ids, when
+
+    def calls(self, platform, kind):
+        return [c for c in self.fakes[platform].calls if c[0] == kind]
+
+    def test_nothing_goes_out_while_held(self):
+        (yt, fb, ig), when = self.uploaded()
+        r = self.hold.hold([yt, fb, ig])
+        self.assertEqual((r['held'], r['removed'], r['failed']), (3, 2, []))
+        for pid in (yt, fb):                                  # posts by itself: taken off the platform
+            p = db.post(pid)
+            self.assertEqual((p['state'], p['remote_id']), ('held', None))
+        self.assertEqual(len(self.calls('youtube', 'cancel')), 1)
+        self.assertEqual(len(self.calls('facebook', 'cancel')), 1)
+        p = db.post(ig)                                       # Instagram: PostKaro publishes, so the upload stays
+        self.assertEqual((p['state'], p['remote_id'], p['remote']['held_from']), ('held', f'R{ig}', 'waiting'))
+        self.assertEqual(self.calls('instagram', 'cancel'), [])
+        self.tick(when + timedelta(minutes=1))                # its time comes and goes
+        self.assertEqual([db.post(i)['state'] for i in (yt, fb, ig)], ['held'] * 3)
+        self.assertEqual(self.calls('instagram', 'publish'), [])
+
+    def test_resume_keep_their_times(self):
+        (yt, fb, ig), when = self.uploaded()
+        self.hold.hold([yt, fb, ig])
+        r = self.hold.resume([yt, fb, ig], 'keep', now=self.NOW + timedelta(hours=1))
+        self.assertEqual((r['resumed'], r['failed']), (3, []))
+        for pid in (yt, fb):                                  # uploaded again, at the same time
+            self.assertEqual((db.post(pid)['state'], db.post(pid)['when_utc']), ('scheduled', db.iso(when)))
+        p = db.post(ig)
+        self.assertEqual((p['state'], p['remote_id'], p['when_utc']), ('waiting', f'R{ig}', db.iso(when)))
+        self.assertNotIn('held_from', p['remote'])
+        self.tick(self.NOW + timedelta(hours=1))
+        self.tick(self.NOW + timedelta(hours=1, seconds=20))
+        self.tick(when + timedelta(seconds=30))
+        self.assertEqual([db.post(i)['state'] for i in (yt, fb, ig)], ['live'] * 3)
+        self.assertEqual(len(self.calls('youtube', 'upload')), 2)
+        self.assertEqual(len(self.calls('instagram', 'upload')), 1)    # the kept upload is published
+
+    def test_keep_refused_when_a_time_has_passed(self):
+        (yt, fb, ig), when = self.uploaded()
+        self.hold.hold([yt, fb, ig])
+        with self.assertRaises(ValueError):
+            self.hold.resume([yt, fb, ig], 'keep', now=when + timedelta(minutes=5))
+        self.assertEqual([db.post(i)['state'] for i in (yt, fb, ig)], ['held'] * 3)    # nothing changed
+
+    def test_move_keeps_the_gaps(self):
+        a = self.sched('youtube', 1, self.NOW + timedelta(hours=3))
+        b = self.sched('youtube', 2, self.NOW + timedelta(hours=5))
+        self.hold.hold([a, b])
+        start = self.NOW + timedelta(days=1)
+        self.hold.resume([a, b], 'move', start, now=self.NOW)
+        self.assertEqual([db.post(i)['when_utc'] for i in (a, b)],
+                         [db.iso(start), db.iso(start + timedelta(hours=2))])
+        self.assertEqual([db.post(i)['state'] for i in (a, b)], ['scheduled'] * 2)
+
+    def test_move_with_no_start_goes_now(self):
+        a = self.sched('facebook', 1, self.NOW - timedelta(hours=1))
+        b = self.sched('facebook', 2, self.NOW)
+        self.hold.hold([a, b])
+        self.hold.resume([a, b], 'move', None, now=self.NOW + timedelta(hours=8))
+        self.assertEqual([db.post(i)['when_utc'] for i in (a, b)],
+                         [None, db.iso(self.NOW + timedelta(hours=9))])
+        self.hold.hold([a, b])
+        with self.assertRaises(ValueError):                   # a start in the past
+            self.hold.resume([a, b], 'move', self.NOW, now=self.NOW + timedelta(hours=8))
+        self.assertEqual([db.post(i)['state'] for i in (a, b)], ['held'] * 2)
+
+    def test_back_to_drafts(self):
+        (yt, fb, ig), _ = self.uploaded()
+        self.hold.hold([yt, fb, ig])
+        self.hold.resume([yt, fb, ig], 'drafts', now=self.NOW)
+        for pid in (yt, fb, ig):
+            p = db.post(pid)
+            self.assertEqual((p['state'], p['remote_id'], p['remote']), ('draft', None, {}))
+
+    def test_a_missed_post_can_be_held(self):
+        pid = self.sched('instagram', 1, self.NOW - timedelta(hours=2))
+        self.tick(self.NOW)
+        self.assertEqual(db.post(pid)['state'], 'missed')
+        self.hold.hold([pid])
+        self.assertEqual(db.post(pid)['state'], 'held')
+        self.assertEqual(catchup.plan(self.NOW), [])          # out of catch-up
+
+    def test_youtube_keeps_the_private_upload(self):
+        """The real YouTube keeps the video (private, no time): a resume only sets its time again."""
+        yt = self.fakes['youtube']
+        yt.hold = lambda post, account: (yt.calls.append(('hold', post['id'])), True)[1]
+        (a, _, _), when = self.uploaded()
+        self.hold.hold([a])
+        p = db.post(a)
+        self.assertEqual((p['state'], p['remote_id'], p['remote']['held_from']), ('held', f'R{a}', 'waiting'))
+        self.hold.resume([a], 'move', when + timedelta(hours=2), now=self.NOW)
+        p = db.post(a)
+        self.assertEqual((p['state'], p['remote_id']), ('waiting', f'R{a}'))
+        self.assertEqual(len(self.calls('youtube', 'update')), 1)
+        yt.updatable = False                                   # YouTube won't take the time: upload again
+        self.hold.hold([a])
+        self.hold.resume([a], 'move', when + timedelta(hours=3), now=self.NOW)
+        self.assertEqual((db.post(a)['state'], db.post(a)['remote_id']), ('scheduled', None))
+
+    def test_a_platform_refusal_is_reported_and_the_rest_held(self):
+        yt = self.fakes['youtube']
+
+        def refuse(post, account):
+            raise PlatformError('It is already public on YouTube, so it can no longer be held.')
+        yt.hold = refuse
+        (a, b, c), _ = self.uploaded()
+        r = self.hold.hold([a, b, c])
+        self.assertEqual((r['held'], [f['id'] for f in r['failed']]), (2, [a]))
+        self.assertIn('already public', r['failed'][0]['why'])
+        self.assertEqual(db.post(a)['state'], 'waiting')
+
+    def test_a_post_being_uploaded_is_waited_for(self):
+        import threading
+        a = self.sched('youtube', 1, self.NOW + timedelta(hours=3))
+        lk = worker.lock(a)
+        lk.acquire()                                           # the worker is sending it
+        db.update_post(a, state='uploading')
+
+        def finish():
+            db.update_post(a, state='processing', remote_id=f'R{a}', remote={'id': f'R{a}'})
+            lk.release()
+        threading.Timer(0.3, finish).start()
+        r = self.hold.hold([a])
+        self.assertEqual(r['held'], 1)
+        self.assertEqual(self.calls('youtube', 'cancel'), [('cancel', a)])
+        old, self.hold.WAIT_BUSY = self.hold.WAIT_BUSY, 0.2
+        try:
+            b = self.sched('youtube', 2, self.NOW + timedelta(hours=3))
+            lb = worker.lock(b)
+            lb.acquire()
+            r = self.hold.hold([b])
+            lb.release()
+            self.assertEqual((r['held'], r['failed'][0]['id']), (0, b))
+            self.assertIn('Press Hold again', r['failed'][0]['why'])
+        finally:
+            self.hold.WAIT_BUSY = old
+
+    def test_ids_for_one_video_or_all(self):
+        a = self.sched('youtube', 1, self.NOW + timedelta(hours=3))
+        b = self.sched('instagram', 2, self.NOW + timedelta(hours=1))
+        self.assertEqual(self.hold.ids_for(), [b, a])                         # soonest first
+        bid = db.one('SELECT id FROM batches')['id']
+        self.assertEqual(self.hold.ids_for(bid), [b, a])
+        self.assertEqual(self.hold.ids_for(bid + 1), [])
+        self.hold.hold([a])
+        self.assertEqual((self.hold.ids_for(), self.hold.ids_for(held=True)), ([b], [a]))
+
+
+class TestYouTubeHold(unittest.TestCase):
+    """YouTube.hold against a stand-in for the YouTube API: the time is taken off and read back to be sure."""
+
+    class API:
+        def __init__(self, status, keeps_time=False, gone=False):
+            self.st, self.keeps_time, self.gone, self.sent = dict(status), keeps_time, gone, []
+
+        def videos(self):
+            return self
+
+        def list(self, part, id):
+            return self._x({'items': [] if self.gone else [{'status': dict(self.st)}]})
+
+        def update(self, part, body):
+            self.sent.append(body['status'])
+            self.st['privacyStatus'] = body['status']['privacyStatus']
+            if not self.keeps_time:
+                self.st.pop('publishAt', None)
+            return self._x({})
+
+        def delete(self, id):
+            self.sent.append('delete')
+            self.gone = True
+            return self._x(None)
+
+        @staticmethod
+        def _x(v):
+            from types import SimpleNamespace
+            return SimpleNamespace(execute=lambda: v)
+
+    def run_hold(self, api):
+        from unittest import mock
+        from postkaro.platforms import youtube
+        with mock.patch.object(youtube, '_build', return_value=api), mock.patch.object(youtube, '_creds'):
+            return youtube.YouTube().hold({'remote_id': 'V1'}, {'account_id': 'UC1'})
+
+    def test_time_taken_off_and_settings_kept(self):
+        api = self.API({'privacyStatus': 'private', 'publishAt': '2026-11-11T13:00:00Z', 'embeddable': True,
+                        'license': 'creativeCommon', 'publicStatsViewable': True, 'madeForKids': False})
+        self.assertTrue(self.run_hold(api))
+        self.assertEqual(api.sent, [{'privacyStatus': 'private', 'embeddable': True, 'license': 'creativeCommon',
+                                     'publicStatsViewable': True}])        # no publishAt, the rest as they were
+
+    def test_time_kept_by_youtube_means_delete(self):
+        api = self.API({'privacyStatus': 'private', 'publishAt': '2026-11-11T13:00:00Z'}, keeps_time=True)
+        self.assertFalse(self.run_hold(api))
+        self.assertEqual(api.sent[-1], 'delete')
+
+    def test_already_public_or_gone(self):
+        with self.assertRaises(PlatformError):
+            self.run_hold(self.API({'privacyStatus': 'public'}))
+        self.assertFalse(self.run_hold(self.API({}, gone=True)))
+        api = self.API({'privacyStatus': 'private'})                      # private, no time: nothing to change
+        self.assertTrue(self.run_hold(api))
+        self.assertEqual(api.sent, [])
+
+
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+class TestHoldServer(Base):
+    """0.15: /api/hold and /api/resume, and a held post on the other calls."""
+
+    def setUp(self):
+        super().setUp()
+        from starlette.testclient import TestClient
+        from postkaro import server
+        key = paths.app_info()['key']
+        self.c = TestClient(server.make_app(), base_url=f"http://127.0.0.1:{paths.app_info()['port']}")
+        self.c.cookies.set('pk', key)
+        self.h = {'X-PostKaro': key}
+        self.connect_all()
+        self.bid = kit.import_kit(clipkaro_project(self.tmp))
+        self.ids = {(r['platform'], r['no']): r['id'] for r in
+                    db.rows('SELECT p.id, p.platform, c.no FROM posts p JOIN clips c ON c.id=p.clip_id')}
+
+    def post(self, path, body):
+        return self.c.post('/api' + path, json=body, headers=self.h)
+
+    def test_hold_then_resume_a_video(self):
+        now = db.now().replace(second=0, microsecond=0)
+        a, b = self.ids[('youtube', 1)], self.ids[('instagram', 2)]
+        db.update_post(a, state='scheduled', when_utc=db.iso(now - timedelta(hours=1)))   # its time has passed
+        db.update_post(b, state='scheduled', when_utc=db.iso(now + timedelta(hours=1)))
+        r = self.post('/hold', {'batch': self.bid})
+        self.assertEqual((r.status_code, r.json()['held']), (200, 2), r.text)
+        row = next(x for x in self.c.get('/api/batches').json() if x['id'] == self.bid)
+        self.assertEqual(row['held'], 2)
+        self.assertEqual({p['state'] for p in self.c.get('/api/queue').json()}, {'held'})
+        r = self.post('/resume', {'batch': self.bid, 'mode': 'keep'})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('passed', r.json()['error'])
+        start = now + timedelta(days=1)
+        r = self.post('/resume', {'batch': self.bid, 'mode': 'move', 'start': settings.to_local(start)})
+        self.assertEqual((r.status_code, r.json()['resumed']), (200, 2), r.text)
+        self.assertEqual([db.post(i)['when_utc'] for i in (a, b)], [db.iso(start), db.iso(start + timedelta(hours=2))])
+        r = self.post('/resume', {'all': True, 'mode': 'keep'})
+        self.assertEqual(r.json()['resumed'], 0)                  # nothing on hold any more
+
+    def test_changed_text_of_a_held_instagram_post_is_uploaded_again(self):
+        ig = self.ids[('instagram', 1)]
+        db.update_post(ig, state='held', remote_id='R1', remote={'id': 'R1', 'held_from': 'waiting'},
+                       prepared_at=db.iso(db.now()))
+        r = self.c.patch(f'/api/post/{ig}', json={'body': 'new words #a'}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        p = db.post(ig)
+        self.assertEqual((p['state'], p['remote_id'], p['body']), ('held', None, 'new words #a'))
+
+    def test_cancel_a_held_post(self):
+        yt = self.ids[('youtube', 1)]
+        db.update_post(yt, state='held', remote_id='R1', remote={'id': 'R1', 'held_from': 'waiting'})
+        r = self.post(f'/post/{yt}/cancel', {})
+        self.assertEqual(r.json()['state'], 'cancelled')
+        self.assertIn(('cancel', yt), self.fakes['youtube'].calls)    # the private video comes off YouTube too

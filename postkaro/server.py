@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, catchup, covers, db, kit, paths, planner, rules, settings, stats, studio, vault, worker
+from . import __version__, catchup, covers, db, hold, kit, paths, planner, rules, settings, stats, studio, vault, worker
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -214,7 +214,7 @@ def batches(request, body):
                    'MIN(CASE WHEN c.removed=0 THEN c.id END) first_clip, '
                    "SUM(p.state='draft' AND p.enabled AND c.removed=0) drafts, "
                    f'SUM(p.state IN ({active})) scheduled, '
-                   "SUM(p.state='live') live, SUM(p.state='failed') failed "
+                   "SUM(p.state='live') live, SUM(p.state='failed') failed, SUM(p.state='held') held "
                    'FROM batches b LEFT JOIN clips c ON c.batch_id=b.id LEFT JOIN posts p ON p.clip_id=c.id '
                    'GROUP BY b.id ORDER BY b.id DESC')
 
@@ -271,6 +271,10 @@ def edit_post(request, body):
                 db.update_post(pid, state='scheduled', remote_id=None, remote={}, prepared_at=None)
                 db.log(pid, 'changed after upload: uploading again')
                 poke()
+        if p['state'] == 'held' and p['remote_id'] and set(f) & {'title', 'body'} and \
+                not platform(p['platform']).remote_schedule:     # 0.15: Instagram's kept upload has the old text
+            db.update_post(pid, remote_id=None, remote={}, prepared_at=None)
+            db.log(pid, 'changed while held: uploaded again after the resume')
         return post_view(db.post(pid), p['clip'], s)
     finally:
         lk.release()
@@ -493,7 +497,7 @@ def cancel_post(pid):
             raise ApiError('This post is being sent right now. Try again in a minute.', 409)
         if p['state'] == 'live':
             raise ApiError('This post is already live; delete it on the platform itself.')
-        if p['remote_id'] and p['state'] in ('processing', 'waiting'):
+        if p['remote_id'] and p['state'] in ('processing', 'waiting', 'held'):
             p['when'] = db.parse(p['when_utc'])
             platform(p['platform']).cancel(p, db.post_account(p))
         db.update_post(pid, state='cancelled', remote_id=None, remote={}, prepared_at=None, next_try=None)
@@ -556,7 +560,36 @@ def listing(states, order, limit=300):
 
 
 def queue(request, body):
-    return listing((*db.ACTIVE, 'missed'), "COALESCE(p.when_utc, '0'), p.id")
+    return listing((*db.ACTIVE, 'missed', 'held'), "COALESCE(p.when_utc, '0'), p.id")
+
+
+# ---------- hold (0.15): stop scheduled posts from going out, and send them on later ----------
+
+def _hold_ids(body, held):
+    if body.get('all'):
+        return hold.ids_for(None, held)
+    if body.get('batch'):
+        return hold.ids_for(int(body['batch']), held)
+    return [int(i) for i in body.get('ids') or []]
+
+
+def hold_posts(request, body):
+    """{batch: id} | {all: true} | {ids: [...]}: hold them. -> {held, removed, failed: [{id, clip, platform, why}]}"""
+    r = hold.hold(_hold_ids(body, held=False))
+    poke()
+    return r
+
+
+def resume_posts(request, body):
+    """{batch | all | ids, mode: keep | move | drafts, start: 'YYYY-MM-DDTHH:MM' (move; empty: now)}."""
+    s = settings.load()
+    try:
+        start = settings.from_local(body['start'], s) if body.get('start') else None
+        r = hold.resume(_hold_ids(body, held=True), body.get('mode') or 'keep', start)
+    except ValueError as e:
+        raise ApiError(str(e))
+    poke()
+    return r
 
 
 POSTED_SHOW = {'all': db.DONE, 'live': ('live',), 'failed': ('failed',), 'cancelled': ('cancelled',)}
@@ -826,6 +859,7 @@ def routes():
         R('/api/batch/{id:int}/spread', api(spread), methods=['POST']),
         R('/api/batch/{id:int}/platform', api(batch_platform), methods=['POST']),
         R('/api/batch/{id:int}/account', api(batch_account), methods=['POST']),
+        R('/api/hold', api(hold_posts), methods=['POST']), R('/api/resume', api(resume_posts), methods=['POST']),
         R('/api/schedule', api(schedule), methods=['POST']),
         R('/api/post/{id:int}', api(edit_post), methods=['PATCH']),
         R('/api/post/{id:int}/{action}', api(post_action), methods=['POST']),

@@ -12,6 +12,7 @@ moves through these states:
     live        posted, link known
     failed      something went wrong; the reason is in `error`, the page offers Retry
     missed      Instagram: the laptop was off at posting time; the page asks what to do
+    held        stopped by the user (0.15, hold.py): goes nowhere until resumed, also with the laptop off
     cancelled   removed by the user
 """
 import json

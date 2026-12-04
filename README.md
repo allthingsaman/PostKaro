@@ -292,6 +292,7 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
 | **Failed** | Something went wrong. The reason is written under it. |
 | **Missed** | The laptop was off at its time. |
 | **Cancelled** | You cancelled it. |
+| **On hold** | You held it (0.15). It goes nowhere until you resume it, also with the laptop off. |
 
 **The buttons:**
 - **Cancel:** stops a post. If it was already uploaded, PostKaro removes it from the platform.
@@ -300,6 +301,8 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
   text, time or channel, and schedule it again.
 - **Post now / New time / Skip:** for a missed post. Post it at once, give it a new time, or let it go.
 - **Catch up (0.12):** for many missed posts at once. See *Catch up on missed posts* below.
+- **Hold / Resume (0.15):** stop scheduled posts for a while, and send them on later. See *Hold your
+  scheduled posts* below.
 
 The Queue shows each post as **"#N Short title"**. The same #N on YouTube, Instagram and Facebook means
 it's the same clip. Under that you see the posted title or caption, and where it goes ("to …").
@@ -340,6 +343,32 @@ then one per gap, oldest first, so a video's clips keep their #1, #2 order:
   off and tells you in a notification.
 - **Skip all** moves every missed post to the Posted page as Cancelled. **Back to drafts** brings any of them
   back.
+
+### Hold your scheduled posts (0.15)
+
+Night is coming and the laptop must go off, or you want to stop the rest of a video's posts for now: press
+**Hold** on that video's Post page (it holds all its scheduled posts), or **Hold everything** on the Queue. A window
+says what happens on each platform; press **Hold N posts**.
+
+**Without Hold**, YouTube and Facebook posts go live at their times even with the laptop off (they are already
+on the platform), and Instagram posts become **Missed** (then Catch up). **With Hold**, nothing goes out:
+
+| Platform | What Hold does | When you resume |
+|---|---|---|
+| YouTube | The video stays on YouTube, private, with its time taken off (PostKaro reads it back to be sure; if YouTube kept the time, the video is deleted instead). | It gets its time again (or is uploaded again if it was deleted). |
+| Facebook | A scheduled reel can't be unscheduled, so it is removed from Facebook. | It is uploaded again. |
+| Instagram | Nothing to undo: PostKaro publishes Instagram itself, and skips a held post. | It goes out at its time (uploaded again if the first upload is over a day old). |
+
+- Posts already **live** stay live. A post being uploaded right now is waited for (up to 2 minutes), then held.
+  A YouTube video that is already public can't be held: the message says so.
+- Held posts show **On hold** (ochre) on the Post page and on the Queue, which lists them first, under a dark bar
+  with **Resume…**. The Post page's video list shows "N on hold".
+- **Resume…** asks how to send them on:
+  - **Keep their times**: only when none of their times has passed.
+  - **Move them**: pick when the first goes; the rest keep their gaps (for example 9:00, 9:30, 10:00 held at night,
+    moved to 8:00 next morning → 8:00, 8:30, 9:00). The window shows the first and last new time.
+  - **Back to drafts**: then pick new times on the Post page (**Spread**, **Plan for me**) and press Schedule.
+- You can still **Cancel** a held post. Changing a held Instagram post's text makes it upload again after the resume.
 
 ## When something goes wrong
 

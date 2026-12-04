@@ -19,6 +19,7 @@ postkaro/
   paths.py               data and config folders, app.json (port + page key)
   service.py             start at login (systemd user service / Windows Run key / macOS LaunchAgent)
   catchup.py             catch up: the missed posts one by one, a gap apart, while the computer is on (0.12)
+  hold.py                hold scheduled posts so nothing goes out, and resume them later (0.15)
   igcopy.py              a lighter copy of a big clip for Instagram (0.12.1)
   notify.py              desktop notifications without extra packages
   platforms/
@@ -36,6 +37,7 @@ One post = one clip on one platform. Its states are in `db.py`:
 ```
 draft → scheduled → uploading → processing → waiting → (publishing) → live
                                                     ↘ failed / missed / cancelled
+            any of scheduled … waiting, or missed → held → (resume) scheduled / waiting / processing / draft
 ```
 
 The worker wakes every 20 seconds, and at once after the page schedules something. It handles one post
@@ -60,6 +62,29 @@ at a time, so two big uploads never run together.
     post whose upload is under 23 hours old is published without a new upload. YouTube and Facebook missed posts
     get real times one gap apart at once. Its state is `settings.json` → `catchup`; settings are written whole
     and swapped in, so the page and the worker never read half a file.
+
+**Hold** (`hold.py`, 0.15): `held` is not in `db.ACTIVE`, so the worker and catch up leave a held post alone.
+- `hold(ids)` takes each post's lock (the worker's, `worker.lock`), waiting up to `WAIT_BUSY` (120 s) for an upload
+  in progress; still busy → reported in `failed`, the post goes out. Scheduled and missed posts (not uploaded)
+  only change state.
+- An uploaded post (processing / waiting) calls `Platform.hold(post, account)`: True = kept uploaded, False =
+  removed. Base: not `remote_schedule` (Instagram) → True, nothing remote to undo (the worker publishes it, and skips
+  a held post); `remote_schedule` → `cancel()` → False (Facebook: a scheduled reel can't be unscheduled).
+  `YouTube.hold` reads the status: public → PlatformError (can't hold); private with `publishAt` → `videos.update`
+  part status with `privacyStatus` private and no `publishAt` (copying `embeddable`, `license`,
+  `publicStatsViewable`, which an update would reset), then reads it back; still a time or not private → deleted,
+  False. The docs don't say an update without `publishAt` clears it, so the read-back decides.
+- Kept uploads store `remote.held_from` (processing / waiting). Removed ones lose `remote_id`, `remote`,
+  `prepared_at`, so a resume uploads them again.
+- `resume(ids, mode, start)`: `keep` (refused, nothing changed, when a time is under 2 minutes ahead), `move` (first
+  at `start` or now, the rest keep their gaps; a time within a minute of now = post at once), `drafts` (a kept
+  YouTube upload is deleted). A kept upload on a `remote_schedule` platform gets its time again with `update()`
+  (False → `scheduled`, uploaded again); Instagram goes back to `held_from` and the worker's 23-hour rule uploads
+  an old container again.
+- Changing a held Instagram post's title or text clears its upload (the container has the old text). Cancel of a
+  held post with a kept upload removes it on the platform.
+- API: `POST /api/hold {batch | all | ids}` → `{held, removed, failed}`; `POST /api/resume {batch | all | ids,
+  mode, start}` → `{resumed, failed}` (400 with the reason for keep with a passed time or a past start).
 
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.

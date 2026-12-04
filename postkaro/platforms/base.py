@@ -63,6 +63,15 @@ class Platform:
         """Remove an uploaded post that isn't live yet (or the waiting upload)."""
         return None
 
+    def hold(self, post, account):
+        """0.15: stop an uploaded post from going live at its time. -> True: it stays uploaded (a resume only sets its
+        time again); False: it was removed (a resume uploads it again). Instagram (no remote schedule): nothing to do,
+        PostKaro publishes it itself and skips a held post. A platform that schedules by itself: removed."""
+        if not self.remote_schedule:
+            return True
+        self.cancel(post, account)
+        return False
+
     def stats(self, post, account):
         """The live post's numbers (0.10): a dict with any of views, engaged_views, reach, likes, comments, shares,
         saves, avg_view_pct, avg_view_s, skip_rate, subscribers, plus 'window_days' (how many days they cover) and

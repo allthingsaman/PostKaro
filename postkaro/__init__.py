@@ -1,2 +1,2 @@
 """PostKaro: post your clips to YouTube Shorts, Instagram Reels and your Facebook Page, from your own laptop."""
-__version__ = '0.14.3'
+__version__ = '0.15.0'

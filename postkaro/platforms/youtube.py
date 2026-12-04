@@ -316,6 +316,43 @@ class YouTube(Platform):
         except Exception as e:
             raise _err(e)
 
+    def hold(self, post, account):
+        """0.15: the uploaded video stays private, without its publish time, and is read back to be sure. YouTube's
+        docs don't say that leaving publishAt out of an update clears it, so if it is still there (or YouTube refuses
+        the change) the video is deleted instead: -> False, a resume uploads it again. -> True: kept, private."""
+        vid = post['remote_id']
+        yt = _build(_creds(account))
+
+        def status():
+            try:
+                items = yt.videos().list(part='status', id=vid).execute().get('items') or []
+            except Exception as e:
+                raise _err(e)
+            return items[0]['status'] if items else None
+
+        st = status()
+        if st is None:
+            return False                                # gone from YouTube: a resume uploads it again
+        if st.get('privacyStatus') != 'private':
+            raise PlatformError('It is already public on YouTube, so it can no longer be held.')
+        if not st.get('publishAt'):
+            return True                                 # private with no time: it goes nowhere by itself
+        body = {k: st[k] for k in ('embeddable', 'license', 'publicStatsViewable') if k in st}  # else reset
+        body['privacyStatus'] = 'private'
+        try:
+            yt.videos().update(part='status', body={'id': vid, 'status': body}).execute()
+        except Exception as e:
+            err = _err(e)
+            if err.retry or err.login:
+                raise err
+            self.cancel(post, account)
+            return False
+        st = status()
+        if st and (st.get('publishAt') or st.get('privacyStatus') != 'private'):
+            self.cancel(post, account)                  # YouTube kept the time: delete it, upload again later
+            return False
+        return st is not None
+
     def publish(self, post, account):
         raise PlatformError('YouTube publishes by itself.')
 
