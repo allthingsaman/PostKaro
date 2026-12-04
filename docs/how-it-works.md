@@ -11,7 +11,7 @@ postkaro/
   kit.py                 reads post.json or a ClipKaro project folder into drafts
   studio.py              the Studio: asks ClipKaro to change one clip and make it again, follows the job
   stats.py               how live posts did: reads their numbers at 1, 3, 7, 28 days (a background thread)
-  planner.py             "Plan for me"
+  planner.py             "Plan for me", "Spread over" and "One every" (spread, with every= since 0.17)
   rules.py               each platform's limits (errors block, warnings only show)
   db.py                  SQLite: batches, clips, posts, accounts, events (no secrets)
   vault.py               logins and app secrets: an encrypted file, its key in the OS password store
@@ -94,6 +94,14 @@ says what to redraw and where its first row is (keyboard use moves focus there).
 (no 300 cap since 0.16) and pages them itself; the videos and Studio page their lists in the page. A video's clips
 are all drawn and the ones off the page are `hidden`, because Schedule's window, Spread, the batch bar, the Schedule
 count and Preview read every clip from the page.
+
+**When** (`web/app.js`, 0.17): the video page's "All clips of this video" panel has a When row (`whenRow`,
+`wireWhen`) and a Where row (the per-platform switches and accounts). When is a segmented choice: Spread over
+(`POST /api/batch/{id}/spread {minutes, start}`: the time divided by the clips), One every (`{every, start}`: the gap
+itself, at least 1 minute) and Plan for me (`POST /api/batch/{id}/plan`). Both spread forms answer `{clips, gap,
+first, last, instagram, warnings}`. `whenSays()` writes what Fill in times will do from the page as it is (the
+ticked drafts, the gap, the start); the choice and its numbers are kept in `localStorage` `pk-when`, the start is
+not (a time passes). The pinned header keeps only the title, Hold and Schedule.
 
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.

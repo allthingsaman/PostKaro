@@ -323,20 +323,31 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-md); margin-top: var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); }
 .meta > * + * { padding-left: var(--space-md); border-left: var(--rule-hair) solid var(--color-rule); }
 .batch-notice { margin-top: var(--space-lg); }
-/* "Spread over [2] [days] starting [time] [After my last post] [Spread]", its own row under the title */
-.spread { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
-.spread label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); white-space: nowrap; }
-.spread .input.num { width: 4.5rem; }
-.spread .select { width: auto; }
-.spread-start { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-.spread-start .input { width: auto; }
-.spread-hint { flex-basis: 100%; font-size: var(--text-sm); color: var(--color-muted); }
-.spread-hint b { color: var(--color-ink-2); font-weight: 600; }
-/* every clip of the video: per platform a switch and (0.13) the account, in columns like a clip's lanes */
+/* every clip of the video (0.17): one panel, a row each. When: how the times are filled in. Where: per platform a
+   switch and (0.13) the account, in columns like a clip's lanes. The labels sit in a narrow column on the left */
 .batch-bar { display: grid; gap: var(--space-sm); margin-top: var(--space-lg); padding: var(--space-sm) var(--space-md) var(--space-md); background: var(--color-paper-2); }
 .batch-bar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3xs) var(--space-sm); }
-.batch-bar-label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); }
+.batch-bar-label { font: 600 var(--text-sm)/1.4 var(--font-body); color: var(--color-ink); }
 .batch-bar-help { font-size: var(--text-sm); color: var(--color-muted); }
+.bb-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--space-xs) var(--space-md); align-items: start; padding-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
+.bb-h { font: 500 var(--text-sm)/var(--ctl-h) var(--font-body); color: var(--color-ink-2); }
+.bb-where .bb-h { line-height: var(--ctl-h-sm); }
+.bb-body { display: grid; gap: var(--space-sm); min-width: 0; }
+.when-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
+.when-part { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.when-part label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); white-space: nowrap; }
+.when-part .input.num { width: 4.5rem; }
+.when-part .select { width: auto; }
+.spread-start { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.spread-start .input { width: auto; }
+.batch-bar .seg button:hover, .batch-bar .seg button:active { background: var(--color-paper-3); }
+.batch-bar .seg button[aria-pressed="true"] { background: var(--color-ink); }
+.when-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-md); }
+.when-text { flex: 1 1 22rem; min-width: 0; display: grid; gap: var(--space-3xs); }
+.when-says { font-size: var(--text-sm); color: var(--color-ink-2); max-width: 75ch; }
+.when-says b { color: var(--color-ink); font-weight: 600; }
+.when-last { font-size: var(--text-sm); color: var(--color-muted); }
+.when-last b { color: var(--color-ink-2); font-weight: 500; }
 .batch-plats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-sm) var(--space-lg); }
 .batch-plat { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
 .batch-plat .to { min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
@@ -651,6 +662,8 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 }
 @media (max-width: 48rem) {
   .batch-plats { grid-auto-flow: row; }
+  .bb-row { grid-template-columns: minmax(0, 1fr); }
+  .bb-h, .bb-where .bb-h { line-height: 1.4; }
   .clip-head { flex-wrap: wrap; row-gap: var(--space-xs); }
   /* the title keeps the first line with the number and the bin; Fix and Post now go under it (10rem: a
      three-digit number, the bin and two gaps) */
@@ -697,6 +710,9 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
   .q-row, .posted .q-row { grid-template-areas: "time time time" "thumb info info" "thumb pf pf" "thumb status status" "acts acts acts"; }
   .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--color-ink); }
   .seg button { justify-content: center; border-right: 0; background: var(--color-paper); }
+  .bb-when .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .bb-when .seg button { padding: 0 var(--space-xs); }
+  .when-foot > .btn { flex: 1 1 100%; }
   .set-row .ctl .times { grid-template-columns: minmax(0, 1fr); }
   .acc { grid-template-columns: 36px auto minmax(0, 1fr); grid-template-areas: "av who who" ". st chk" ". acts acts"; column-gap: var(--space-sm); row-gap: var(--space-xs); }
   .acc .avatar { grid-area: av; }

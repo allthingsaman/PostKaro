@@ -726,6 +726,24 @@ class TestPlanner(unittest.TestCase):
             planner.spread([1, 2], 30, now, now - timedelta(minutes=1))
         self.assertIn('has passed', str(cm.exception))
 
+    def test_one_every(self):
+        """0.17 "One every": the gap is picked, not worked out; however many clips there are, they go that far
+        apart. Without a start #1 goes when Schedule is pressed; with one, #1 at it. Under a minute is refused."""
+        now = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+        times, gap = planner.spread(list(range(1, 6)), 0, now, every=60)
+        self.assertEqual(gap, timedelta(hours=1))
+        self.assertIsNone(times[1])
+        self.assertEqual([times[k] - now for k in (2, 5)], [timedelta(hours=1), timedelta(hours=4)])
+        start = now + timedelta(hours=2)
+        times, _ = planner.spread([7, 8, 9], 0, now, start, every=90)
+        self.assertEqual([times[k] for k in (7, 8, 9)], [start, start + timedelta(minutes=90), start + timedelta(minutes=180)])
+        _, gap = planner.spread(list(range(200)), 10, now, every=1)       # "over" minutes are ignored when every is set
+        self.assertEqual(gap, timedelta(minutes=1))
+        for bad, why in ((0, 'how long to wait'), (-5, 'how long to wait'), (0.5, 'at least 1 minute')):
+            with self.assertRaises(ValueError) as cm:
+                planner.spread([1, 2], 0, now, every=bad)
+            self.assertIn(why, str(cm.exception))
+
     def test_busiest_day(self):
         t0 = datetime(2026, 11, 20, tzinfo=UTC)
         every = lambda n, gap: [t0 + gap * k for k in range(n)]
@@ -1084,6 +1102,32 @@ class TestServer(Base):
         db.run("UPDATE posts SET state='scheduled' WHERE enabled=1")      # scheduled: now the posts to start after
         lp = self.c.get(f'/api/batch/{bid}', headers=self.h).json()['last_post']
         self.assertEqual((lp['when'], lp['no']), (settings.to_local(first + timedelta(minutes=30)), 2))
+
+    def test_one_every_fills_times(self):
+        """0.17 "One every": {every: minutes} puts the clips that far apart and answers the first and last time;
+        a gap that isn't a number, or under a minute, is refused and changes nothing."""
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        bid = db.one('SELECT id FROM batches')['id']
+        start = settings.to_local(db.now() + timedelta(hours=2))
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'every': 120, 'start': start}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        first = settings.from_local(start)
+        self.assertEqual((r.json()['clips'], r.json()['gap'], r.json()['first'], r.json()['last']),
+                         (2, 7200.0, start, settings.to_local(first + timedelta(hours=2))))
+        rows = db.rows('SELECT p.when_utc, c.no FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.enabled=1')
+        for x in rows:
+            self.assertEqual(db.parse(x['when_utc']), first + timedelta(hours=2) * (x['no'] - 1))
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'every': 60}, headers=self.h)    # no start: #1 at Schedule
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIsNone(r.json()['first'])
+        self.assertIsNotNone(r.json()['last'])
+        kept = db.rows('SELECT id, when_utc FROM posts ORDER BY id')
+        for bad in ('soon', 0.5, 0):
+            r = self.c.post(f'/api/batch/{bid}/spread', json={'every': bad}, headers=self.h)
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(db.rows('SELECT id, when_utc FROM posts ORDER BY id'), kept)
 
     def test_spread_counts_instagram_posts_of_other_videos(self):
         """Instagram's 100 a day counts the posts already on their way to the same account, from other videos too;

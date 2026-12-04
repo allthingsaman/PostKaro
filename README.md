@@ -20,8 +20,8 @@ PostKaro on Windows and use them yourself.</p>
 
 - **One page in your browser.** Every clip already has its title and caption for each platform. You
   check them, change what you like, and press **Schedule**.
-- **You choose the time.** Post right away, type a time, let PostKaro pick good times, or spread all
-  the clips evenly over a few hours or days.
+- **You choose the time.** Post right away, type a time, let PostKaro pick good times, spread all
+  the clips evenly over a few hours or days, or post one every hour (or any gap you pick).
 - **You choose where.** Turn a platform on or off for one clip or for all clips. With more than one
   channel, account or Page, pick which one gets each post, or one for all the clips of a video. PostKaro
   picks it for you when a name matches: your ClipKaro brand, or the YouTube channel the video came from.
@@ -190,8 +190,8 @@ your live posts, newest first. Its All, Live, Failed and Cancelled counts cover 
 **Long lists come in pages (0.16).** The Posted and Queue pages, the list of videos, a video's clips and Studio show
 20 rows at a time. Under the list: how many there are ("Posts 21-40 of 610"), **Per page** (20, 50 or 100, kept for
 each list in this browser), **Previous**, the page number (pick any page) and **Next**. A list of 20 or fewer has
-no page bar. On a video with many clips the bar is above the clips too ("Clips #21-#40 of 97"). Schedule, Spread,
-Plan for me, the "All clips of this video" bar and Preview still work on every clip of the video, not only the page
+no page bar. On a video with many clips the bar is above the clips too ("Clips #21-#40 of 97"). Schedule, Fill in
+times, the "All clips of this video" panel and Preview still work on every clip of the video, not only the page
 you see.
 
 ## Picking the times
@@ -202,9 +202,18 @@ you see.
 | Post one clip right now | Press **Post now** at the top of that clip. |
 | One time for all platforms of a clip | Type it in **Time for all platforms**, above the clip's boxes. |
 | A different time on one platform | Type a time in that platform's own box. |
-| Let PostKaro choose | Press **Plan for me**. |
-| Even gaps over a few hours or days | Use **Spread over**. |
-| Start right after the videos you already scheduled | Use **Spread over**, then press **After my last post**. |
+| Let PostKaro choose | Under **When**, pick **Plan for me**, then press **Fill in times**. |
+| Even gaps over a few hours or days | Under **When**, pick **Spread over**. |
+| A fixed gap, like one clip every hour | Under **When**, pick **One every**. |
+| Start right after the videos you already scheduled | Pick **Spread over** or **One every**, then press **After my last post**. |
+
+The times for all clips of a video are set in the **All clips of this video** panel, above the clips. It has
+two rows:
+- **When:** how the times are filled in. Pick **Spread over**, **One every** or **Plan for me**, then press
+  **Fill in times**. The line under the choices tells you what will happen before you press it, for
+  example "35 clips, one every 2 h: #1 at Tue, Dec 8 20:23, #35 at Fri, Dec 11 16:23". PostKaro remembers
+  your last choice in this browser.
+- **Where:** each platform on or off for every clip, and the channel, account or Page they go to.
 
 **Empty time:** PostKaro starts uploading as soon as you press Schedule. The clip goes live once the
 platform has finished processing it, usually in a few minutes. Keep the laptop on until the Queue
@@ -216,29 +225,37 @@ How long the upload takes depends on your internet.
 **Plan for me:** it fills in times for you. The best clips go first, at your usual time on each
 platform, a few clips a day. You set the usual times and "Clips per day" on the Accounts page.
 
-**Spread over:** type a number, pick **minutes**, **hours** or **days**, and press **Spread**.
+**Spread over:** type a number, pick **minutes**, **hours** or **days**, and press **Fill in times**.
 PostKaro divides that time evenly between the clips, starting with clip #1:
 - 10 clips over 10 minutes: one clip every minute.
 - 100 clips over 1 day: one clip every 14 minutes 24 seconds.
 
-All platforms of a clip get the same time. Spread only fills in the times. Check them, then press
-**Schedule**.
+**One every (0.17):** you pick the gap between two clips instead of the total time. Type a number, pick
+**minutes**, **hours** or **days**, and press **Fill in times**. Clip #1 goes first, the next one that
+long after, and so on, however many clips there are:
+- 1 hour, 10 clips: from the first to the last takes 9 hours.
+- 2 hours, 35 clips: about 2 days and 20 hours.
 
-**When the first clip goes out:**
+The gap must be at least 1 minute.
+
+All platforms of a clip get the same time. **Fill in times** only fills in the times. Check them, then
+press **Schedule**.
+
+**When the first clip goes out** (Spread over and One every):
 - **Starting left empty:** clip #1 goes when you press Schedule, and the other times count from the
-  moment you pressed Spread. So press **Schedule** straight away.
+  moment you pressed Fill in times. So press **Schedule** straight away.
 - **A time in Starting:** clip #1 goes at that time, and the others follow it. Example: 160 clips over
   2 days, starting Sunday 10:13, puts #1 at 10:13, #2 at 10:31, #3 at 10:49, and so on.
 - **After my last post:** fills in Starting for you. PostKaro finds the last post you already
   scheduled, from any video, and starts one gap after it. Your new video then carries on right where
-  the last one ends, at the same pace. The line next to it shows that last post. If nothing else is
-  scheduled, the button is greyed out.
+  the last one ends, at the same pace. The line under the choices shows that last post. If nothing else
+  is scheduled, the button is greyed out.
 
 PostKaro warns you if the plan goes over a daily limit (see [Daily limits](#daily-limits)). For
 Instagram, it also counts the posts you already scheduled from other videos on the same account.
 
 > **Tip for many clips:** over 1 day, more than 100 clips go over Instagram's 100 posts a day. Spread
-> them over 2 days or more.
+> them over 2 days or more, or pick One every 15 minutes or more.
 
 ## Looking at a clip
 
@@ -373,7 +390,8 @@ on the platform), and Instagram posts become **Missed** (then Catch up). **With 
   - **Keep their times**: only when none of their times has passed.
   - **Move them**: pick when the first goes; the rest keep their gaps (for example 9:00, 9:30, 10:00 held at night,
     moved to 8:00 next morning → 8:00, 8:30, 9:00). The window shows the first and last new time.
-  - **Back to drafts**: then pick new times on the Post page (**Spread**, **Plan for me**) and press Schedule.
+  - **Back to drafts**: then pick new times on the Post page (under **When**: Spread over, One every or Plan for me)
+    and press Schedule.
 - You can still **Cancel** a held post. Changing a held Instagram post's text makes it upload again after the resume.
 
 ## When something goes wrong

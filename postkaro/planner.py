@@ -18,20 +18,27 @@ MIN_GAP = timedelta(minutes=1)     # "Spread over": never closer together than t
 DAY = timedelta(hours=24)          # Instagram counts its 100 posts in any 24 hours
 
 
-def spread(clips, minutes, now, start=None):
+def spread(clips, minutes, now, start=None, every=None):
     """clips: clip ids in posting order (clip number order) -> ({clip id: UTC time}, gap).
-    The time is divided into one even gap, so the last clip goes out just before the time is up. Without
-    `start`, the first clip has no time (it goes out when Schedule is pressed) and the rest count from now;
-    with `start` (it must still be ahead), the first clip goes out at that time and the rest follow it.
-    A clip's platforms all share its time."""
+    The time is divided into one even gap, so the last clip goes out just before the time is up; or (0.17)
+    `every` minutes is the gap itself: one clip, then the next that long after. Without `start`, the first clip
+    has no time (it goes out when Schedule is pressed) and the rest count from now; with `start` (it must still
+    be ahead), the first clip goes out at that time and the rest follow it. A clip's platforms share its time."""
     n = len(clips)
     if not n:
         raise ValueError('No clip has a platform switched on.')
-    if not minutes or minutes <= 0:
-        raise ValueError('Pick how long to spread the clips over.')
-    gap = timedelta(minutes=minutes) / n
-    if gap < MIN_GAP:
-        raise ValueError(f'{n} clips need at least {n} minutes (one a minute at most). Pick a longer time.')
+    if every is not None:
+        if not every or every <= 0:
+            raise ValueError('Pick how long to wait between two clips.')
+        gap = timedelta(minutes=every)
+        if gap < MIN_GAP:
+            raise ValueError('Pick a gap of at least 1 minute between two clips.')
+    else:
+        if not minutes or minutes <= 0:
+            raise ValueError('Pick how long to spread the clips over.')
+        gap = timedelta(minutes=minutes) / n
+        if gap < MIN_GAP:
+            raise ValueError(f'{n} clips need at least {n} minutes (one a minute at most). Pick a longer time.')
     if start is None:
         return {c: (None if k == 0 else now + gap * k) for k, c in enumerate(clips)}, gap
     if start <= now:

@@ -28,8 +28,9 @@ Adding the same project again is safe: your changes on the page stay, new clips 
 | A few clips, post today | Leave the time empty → **Schedule** | Each goes live as soon as the platform has processed it. |
 | One clip right now | **Post now** on that clip | Straight away, whatever time it had. |
 | A normal video's clips, over the week | **Plan for me** | The best clips first, at your usual times, a few a day (set "Clips per day" and "Usual times" once on the Accounts page). |
-| Many clips (a long stream) | **Spread over** (for example 2 days) | Even gaps, clip #1 first. |
-| You already have clips scheduled | **Spread over** → **After my last post** | The new video carries on where the last one ends, at the same pace. |
+| Many clips (a long stream) | **Spread over** (for example 2 days) | Even gaps, clip #1 first. You pick the total time; PostKaro works out the gap. |
+| A steady pace, like one clip an hour | **One every** (for example 1 hour) | You pick the gap; it stays the same however many clips there are. Pick a start time, or leave it empty to start when you press Schedule. |
+| You already have clips scheduled | **Spread over** or **One every** → **After my last post** | The new video carries on where the last one ends, one gap later. |
 | A long video and its teaser (EditKaro) | Pick the long video's time; the teaser follows | PostKaro holds the teaser until the YouTube video is up, writes its link in, and posts it 15 minutes after the video. |
 
 **Instagram needs the laptop on** at the post's time (Instagram can't schedule; PostKaro presses publish).

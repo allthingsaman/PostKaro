@@ -364,7 +364,8 @@ INSTAGRAM_DAY = 100                # published posts a day for one Instagram acc
 def spread(request, body):
     """"Spread over": even times for the batch's ticked drafts, in clip number order (still drafts:
     Schedule sends them), from now or from the start time picked ('YYYY-MM-DDTHH:MM', the user's time
-    zone). Warns when a daily limit would be passed."""
+    zone). {minutes}: over this long; or (0.17) {every}: one clip every this many minutes. Warns when a daily
+    limit would be passed."""
     bid = int(request.path_params['id'])
     rows = db.rows("SELECT p.*, c.id clip FROM posts p JOIN clips c ON c.id=p.clip_id "
                    "WHERE c.batch_id=? AND c.removed=0 AND p.enabled=1 AND p.state='draft' ORDER BY c.no, p.id", (bid,))
@@ -374,12 +375,18 @@ def spread(request, body):
         start = settings.from_local(body['start']) if body.get('start') else None
     except ValueError:
         raise ApiError('Type the start as a date and a time.')
-    times, gap = planner.spread(order, float(body.get('minutes') or 0), now, start)
+    try:
+        every = float(body['every']) if body.get('every') is not None else None
+        minutes = float(body.get('minutes') or 0)
+    except (TypeError, ValueError):
+        raise ApiError('Type the time as a number.')
+    times, gap = planner.spread(order, minutes, now, start, every)
     for r in rows:
         db.update_post(r['id'], when_utc=db.iso(times[r['clip']]))
     count = {p: sum(r['platform'] == p for r in rows) for p in ('youtube', 'instagram', 'facebook')}
+    last = times[order[-1]] if order else None
     return {'clips': len(order), 'gap': gap.total_seconds(), 'instagram': count['instagram'],
-            'first': settings.to_local(start) if start else None,
+            'first': settings.to_local(start) if start else None, 'last': settings.to_local(last) if last else None,
             'warnings': instagram_day_warnings([r for r in rows if r['platform'] == 'instagram'], times, now)
             + ([f"{count['youtube']} YouTube posts: PostKaro uploads them all right away (YouTube makes each one live "
                 f'at its time), and your Google project may upload {YOUTUBE_DAY} a day, so the rest would fail until '

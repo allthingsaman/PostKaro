@@ -468,7 +468,21 @@ async function home() {
 
 // ---------------------------------------------------------------- Post: one video
 
-let spreadPick = {n: '1', unit: '1440', start: '', auto: false};   // "Spread over": the last choice (1 day, no start)
+// "When" (0.17): Spread over a time, One every (a fixed gap), or Plan for me. The last choice is kept in this browser
+// (not the start: a time passes); auto = the start follows "After my last post"
+const WHEN_MODES = [['over', 'Spread over'], ['every', 'One every'], ['plan', 'Plan for me']];
+let spreadPick = (() => {
+  const d = {mode: 'over', n: '1', unit: '1440', en: '1', eunit: '60'};
+  let k = {};
+  try { k = JSON.parse(localStorage.getItem('pk-when') || '{}') || {}; } catch { /* the defaults */ }
+  const v = {...d, ...k, start: '', auto: false};
+  if (!WHEN_MODES.some(([m]) => m === v.mode)) v.mode = 'over';
+  return v;
+})();
+function keepWhen() {
+  const {mode, n, unit, en, eunit} = spreadPick;
+  try { localStorage.setItem('pk-when', JSON.stringify({mode, n, unit, en, eunit})); } catch { /* kept until closed */ }
+}
 const SPREAD_UNITS = [['1', 'minutes'], ['60', 'hours'], ['1440', 'days']];
 
 function fmtGap(sec) {                                  // 864 -> "14 min 24 s", 7200 -> "2 h"
@@ -477,38 +491,79 @@ function fmtGap(sec) {                                  // 864 -> "14 min 24 s",
   return [d && `${d} d`, h && `${h} h`, m && `${m} min`, s && !d && !h && `${s} s`].filter(Boolean).join(' ') || '0 s';
 }
 
-function spreadRow(lp) {
-  // "Spread over [2] [days] starting [time] [After my last post] [Spread]"; a start that has passed is dropped
+function whenRow(lp) {
+  // When: how the clips' times are filled in. One line of choices, then what it will do (worked out as you type)
   if (spreadPick.start && spreadPick.start <= (S?.now || '')) Object.assign(spreadPick, {start: '', auto: false});
-  return `<div class="spread" title="Every clip with a platform on, one even gap apart, #1 first. #1 goes at the start time, or when you press Schedule if there is none.">
-    <label for="sp-n">Spread over</label>
-    <input id="sp-n" class="input num" type="number" min="1" max="999" step="1" value="${esc(spreadPick.n)}">
-    <select id="sp-unit" class="select" aria-label="Minutes, hours or days">${SPREAD_UNITS.map(([v, l]) =>
-      `<option value="${v}" ${spreadPick.unit === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <label for="sp-start">starting</label>
-    <span class="spread-start"><input id="sp-start" class="input" type="datetime-local" min="${esc(S?.now || '')}" value="${esc(spreadPick.start)}">
-      <button type="button" class="btn btn-ghost btn-icon btn-sm" id="sp-clear" title="Clear: #1 goes when you press Schedule"
-        aria-label="Clear the start time">${icon('x', 14)}</button></span>
-    <button type="button" class="btn" id="sp-last" ${lp ? '' : 'disabled'}
-      title="${lp ? 'Start one gap after the last post already scheduled' : 'Nothing else is scheduled'}">${icon('skip-forward', 16)}After my last post</button>
-    <button class="btn" id="spread">${icon('clock', 16)}Spread</button>
-    ${lp ? `<span class="spread-hint">Your last scheduled post: <b>${esc(whenText(lp.when))}</b> · #${lp.no} ${esc(cut(lp.video, 32))}</span>` : ''}
-  </div>`;
+  const m = spreadPick.mode, unit = (id, v, what) => `<select id="${id}" class="select" aria-label="${what}">${SPREAD_UNITS.map(([u, l]) =>
+    `<option value="${u}" ${v === u ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<div class="bb-row bb-when" role="group" aria-labelledby="bb-when">
+    <h3 class="bb-h" id="bb-when">When</h3>
+    <div class="bb-body">
+      <div class="when-line">
+        <div class="seg" role="group" aria-label="How to fill in the times">${WHEN_MODES.map(([k, l]) =>
+          `<button type="button" data-when="${k}" aria-pressed="${m === k}">${l}</button>`).join('')}</div>
+        <span class="when-part" data-for="over" ${m === 'over' ? '' : 'hidden'}>
+          <input id="sp-n" class="input num" type="number" min="1" max="999" step="1" value="${esc(spreadPick.n)}"
+            aria-label="How long to spread the clips over">${unit('sp-unit', spreadPick.unit, 'Minutes, hours or days')}</span>
+        <span class="when-part" data-for="every" ${m === 'every' ? '' : 'hidden'}>
+          <input id="ev-n" class="input num" type="number" min="1" max="999" step="1" value="${esc(spreadPick.en)}"
+            aria-label="How long between two clips">${unit('ev-unit', spreadPick.eunit, 'Minutes, hours or days between two clips')}</span>
+        <span class="when-part" data-for="over every" ${m === 'plan' ? 'hidden' : ''}>
+          <label for="sp-start">starting</label>
+          <span class="spread-start"><input id="sp-start" class="input" type="datetime-local" min="${esc(S?.now || '')}" value="${esc(spreadPick.start)}">
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" id="sp-clear" title="Clear: the first clip goes when you press Schedule"
+              aria-label="Clear the start time">${icon('x', 14)}</button></span>
+          <button type="button" class="btn" id="sp-last" ${lp ? '' : 'disabled'}
+            title="${lp ? 'Start one gap after the last post already scheduled' : 'Nothing else is scheduled'}">${icon('skip-forward', 16)}After my last post</button></span>
+      </div>
+      <div class="when-foot">
+        <div class="when-text"><p class="when-says" id="when-says" role="status"></p>
+          ${lp ? `<p class="when-last" data-for="over every" ${m === 'plan' ? 'hidden' : ''}>Your last scheduled post: <b>${esc(whenText(lp.when))}</b>, #${lp.no} ${esc(cut(lp.video, 40))}</p>` : ''}</div>
+        <button type="button" class="btn" id="spread">${icon('calendar-clock', 16)}Fill in times</button>
+      </div>
+    </div></div>`;
 }
 const cut = (t, n) => (t = t || '').length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
-function spreadClips(live) {                            // clips Spread spaces out: a platform on, still a draft
-  return live.filter(c => PLATS.some(p => c.posts[p]?.state === 'draft' && c.posts[p].enabled)).length;
+function whenClips() {                                 // the clips the times go to now: a platform ticked, still a draft
+  return $$('#clips > .clip').filter(c => $$('.plat[data-state="draft"]', c).some(r => $('input[data-f="enabled"]', r)?.checked));
 }
-function afterLast(lp, clips) {                         // one even gap after the last scheduled post, next whole minute
-  const minutes = Number($('#sp-n').value) * Number($('#sp-unit').value);
-  const gap = clips && minutes > 0 ? minutes * 60000 / clips : 0;
+function whenGap(n) {                                   // minutes between two clips for the choice on screen (0: not set)
+  const v = spreadPick.mode === 'every' ? Number($('#ev-n')?.value) * Number($('#ev-unit')?.value)
+    : Number($('#sp-n')?.value) * Number($('#sp-unit')?.value) / (n || 1);
+  return v > 0 ? v : 0;
+}
+function afterLast(lp) {                                // one gap after the last scheduled post, next whole minute
+  const gap = whenGap(whenClips().length) * 60000;
   return new Date(Math.ceil((Date.parse(lp.when.slice(0, 16) + ':00Z') + gap) / 60000) * 60000).toISOString().slice(0, 16);
+}
+function whenSays() {                                   // what "Fill in times" will do, before it is pressed
+  const el = $('#when-says');
+  if (!el) return;
+  const clips = whenClips(), n = clips.length, no = c => $('.clip-no', c).textContent;
+  if (!n) { el.textContent = 'No clip has a platform switched on.'; return; }
+  if (spreadPick.mode === 'plan') {
+    const st = S.settings || {}, d = st.per_day || 1;
+    const at = PLATS.filter(p => acc(p)).map(p => `${NAMES[p]} ${esc((st.times?.[p] || ['18:00'])[0])}`).join(', ');
+    el.innerHTML = `Up to <b>${d}</b> clip${d === 1 ? '' : 's'} a day on each platform, the best clips first, from your usual
+      times${at ? ` (${at})` : ''}. Change them on <a class="link" href="#/accounts">Accounts</a>.`;
+    return;
+  }
+  const gap = whenGap(n);
+  if (!gap) { el.textContent = spreadPick.mode === 'every' ? 'Type how long to wait between two clips.' : 'Type how long to spread the clips over.'; return; }
+  if (spreadPick.mode === 'over' && gap < 1) { el.textContent = `${n} clips need at least ${n} minutes (one a minute at most).`; return; }
+  const start = $('#sp-start').value, first = `#${no(clips[0])}`, last = `#${no(clips[n - 1])}`, span = gap * (n - 1);
+  const every = `one every <b>${esc(fmtGap(gap * 60))}</b>`;
+  if (n === 1) { el.innerHTML = start ? `${first} at <b>${esc(whenText(start))}</b>.` : `${first} goes when you press Schedule.`; return; }
+  el.innerHTML = start
+    ? `<b>${n}</b> clips, ${every}: ${first} at <b>${esc(whenText(start))}</b>, ${last} at <b>${esc(whenText(addMin(start, span)))}</b>.`
+    : `<b>${n}</b> clips, ${every}: ${first} when you press Schedule, ${last} about <b>${esc(fmtGap(span * 60))}</b> later.`;
 }
 
 const KIND = {youtube: 'YouTube channel', instagram: 'Instagram account', facebook: 'Facebook Page'};
 
-function batchBar(live, auto) {
-  // per platform, for every clip of the video that is still a draft: a switch, and (0.13) the account they go to
+function batchBar(live, auto, lp) {
+  // 0.17: one panel for the whole video. When: fill in the times (it was a row in the pinned header). Where: per
+  // platform, for every clip still a draft, a switch and (0.13) the account they go to
   const cols = PLATS.map(p => {
     const d = live.filter(c => c.posts[p]?.state === 'draft').map(c => ({...c.posts[p], no: c.no}));
     if (!d.length) return '';
@@ -517,9 +572,11 @@ function batchBar(live, auto) {
         data-mixed="${on > 0 && on < d.length ? 1 : 0}" aria-label="${NAMES[p]} for every clip"><span class="track"></span>${pf(p)}
         <span class="plat-count">${on} of ${d.length}</span></label>${batchTo(p, d, auto)}</div>`;
   }).join('');
-  return cols ? `<div class="batch-bar"><div class="batch-bar-head"><span class="batch-bar-label">All clips of this video</span>
+  return cols ? `<section class="batch-bar" aria-labelledby="bb-title"><div class="batch-bar-head">
+      <h2 class="batch-bar-label" id="bb-title">All clips of this video</h2>
       <span class="batch-bar-help">Changes every clip below that isn't scheduled yet.</span></div>
-    <div class="batch-plats">${cols}</div></div>` : '';
+    ${whenRow(lp)}
+    <div class="bb-row bb-where"><h3 class="bb-h">Where</h3><div class="batch-plats">${cols}</div></div></section>` : '';
 }
 function batchTo(p, drafts, auto) {
   // the account every draft goes to; "Mixed" when they differ. auto: the account named like the video's brand or
@@ -562,13 +619,11 @@ async function batchPage(id) {
           ${b.source_url ? `<a class="link" href="${esc(b.source_url)}" target="_blank" rel="noopener">Full video</a>` : ''}</div></div>
         <div class="actions">
           ${holdable.length ? `<button class="btn" id="hold" title="Stop this video's scheduled posts from going out until you resume them, also on YouTube and Facebook, which otherwise post by themselves">${icon('pause', 16)}Hold ${holdable.length}</button>` : ''}
-          <button class="btn" id="plan" title="Fill in times: your usual time on each platform, best clips first">${icon('calendar-clock', 16)}Plan for me</button>
           <button class="btn btn-primary" id="sched">${icon('send', 16)}<span id="sched-label">Schedule</span></button>
         </div></div>
-      ${spreadRow(b.last_post)}
     </div>
     ${held.length ? heldBanner(held) : ''}
-    ${batchBar(live, b.auto)}
+    ${batchBar(live, b.auto, b.last_post)}
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
       less reach. You decide. Your own channels are listed in <a class="link" href="#/accounts">Accounts</a>.</span></div>`}
@@ -800,40 +855,61 @@ function wireBatch(bid, b, live) {
     try { await busy(el, () => api(`/clip/${el.dataset.restore}/restore`, 'POST', {})); batchPage(bid); }
     catch (err) { toast(err.message, 'bad'); }
   });
-  $('#plan').onclick = async e => {
-    try {
-      await busy(e.currentTarget, () => api(`/batch/${bid}/plan`, 'POST', {}));
-      await batchPage(bid);
-      toast('Times filled in. Change any you like, then schedule.', 'ok');
-    } catch (err) { toast(err.message, 'bad'); }
+  wireWhen(bid, b.last_post);
+  $('#sched').onclick = e => scheduleAll(bid, e.currentTarget, b.auto);
+}
+
+function wireWhen(bid, lp) {
+  // the "When" row (0.17): pick a way, see what it will do, then "Fill in times"
+  const startEl = $('#sp-start');
+  if (!startEl) return;                                 // nothing left to fill in
+  const syncStart = () => { $('#sp-clear').hidden = !startEl.value; spreadPick.start = startEl.value; whenSays(); };
+  const follow = () => {                                 // still "after my last post": the start follows the gap
+    if (spreadPick.auto && lp && spreadPick.mode !== 'plan') startEl.value = afterLast(lp);
+    syncStart();
   };
-  const lp = b.last_post, nClips = spreadClips(live), startEl = $('#sp-start');
-  const syncStart = () => { $('#sp-clear').hidden = !startEl.value; spreadPick.start = startEl.value; };
-  if (spreadPick.auto && lp) startEl.value = afterLast(lp, nClips);   // still "after my last post": follow its gap
-  syncStart();
+  follow();
+  $$('[data-when]').forEach(btn => btn.onclick = () => {
+    spreadPick.mode = btn.dataset.when;
+    $$('[data-when]').forEach(x => x.setAttribute('aria-pressed', String(x === btn)));
+    $$('.bb-when [data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(spreadPick.mode); });
+    keepWhen();
+    follow();
+  });
   startEl.oninput = () => { spreadPick.auto = false; syncStart(); };
   $('#sp-clear').onclick = () => { startEl.value = ''; spreadPick.auto = false; syncStart(); startEl.focus(); };
-  $('#sp-last').onclick = () => { if (lp) { startEl.value = afterLast(lp, nClips); spreadPick.auto = true; syncStart(); } };
-  ['#sp-n', '#sp-unit'].forEach(sel => $(sel).addEventListener('input', () => {
-    Object.assign(spreadPick, {n: $('#sp-n').value, unit: $('#sp-unit').value});
-    if (spreadPick.auto && lp) { startEl.value = afterLast(lp, nClips); syncStart(); }
-  }));
+  $('#sp-last').onclick = () => { if (lp) { spreadPick.auto = true; follow(); } };
+  [['#sp-n', 'n'], ['#sp-unit', 'unit'], ['#ev-n', 'en'], ['#ev-unit', 'eunit']].forEach(([sel, key]) =>
+    $(sel).addEventListener('input', () => { spreadPick[key] = $(sel).value; keepWhen(); follow(); }));
   $('#spread').onclick = async e => {
-    const n = Number($('#sp-n').value), unit = $('#sp-unit').value, start = startEl.value;
-    Object.assign(spreadPick, {n: $('#sp-n').value, unit, start});
-    if (!(n > 0)) { $('#sp-n').focus(); return toast('Type how many minutes, hours or days to spread the clips over.', 'bad'); }
+    const mode = spreadPick.mode, start = startEl.value || null;
+    if (mode === 'plan') {
+      try {
+        await busy(e.currentTarget, () => api(`/batch/${bid}/plan`, 'POST', {}));
+        await batchPage(bid);
+        toast('Times filled in from your usual times, the best clips first. Change any you like, then press Schedule.', 'ok', 10000);
+      } catch (err) { toast(err.message, 'bad'); }
+      return;
+    }
+    const every = mode === 'every', nEl = $(every ? '#ev-n' : '#sp-n'), n = Number(nEl.value);
+    const unit = Number($(every ? '#ev-unit' : '#sp-unit').value);
+    if (!(n > 0)) {
+      nEl.focus();
+      return toast(every ? 'Type how long to wait between two clips.' : 'Type how long to spread the clips over.', 'bad');
+    }
     try {
-      const r = await busy(e.currentTarget, () => api(`/batch/${bid}/spread`, 'POST', {minutes: n * Number(unit), start: start || null}));
+      const r = await busy(e.currentTarget, () => api(`/batch/${bid}/spread`, 'POST',
+        every ? {every: n * unit, start} : {minutes: n * unit, start}));
       await batchPage(bid);
-      const word = {1: 'minute', 60: 'hour', 1440: 'day'}[unit] + (n === 1 ? '' : 's');
-      toast(`${r.clips} clips over ${n} ${word}: one every ${fmtGap(r.gap)}, ` +
-            (r.first ? `#1 at ${whenText(r.first)}.` : '#1 first (it goes when you press Schedule).') +
-            ` Check the times, then press Schedule.${r.instagram && n * Number(unit) > 60
+      const span = r.gap * Math.max(r.clips - 1, 0);
+      toast(`${r.clips} clip${r.clips === 1 ? '' : 's'}, one every ${fmtGap(r.gap)}: ` +
+            (r.first ? `the first at ${whenText(r.first)}` : 'the first when you press Schedule') +
+            (r.clips > 1 ? (r.last ? `, the last at ${whenText(r.last)}.` : `, the last ${fmtGap(span)} later.`) : '.') +
+            ` Check the times, then press Schedule.${r.instagram && span > 3600
               ? ' Instagram posts need this computer on at their times.' : ''}`, 'ok', 12000);
       r.warnings.forEach(w => toast(w, 'bad', 20000));
     } catch (err) { toast(err.message, 'bad'); }
   };
-  $('#sched').onclick = e => scheduleAll(bid, e.currentTarget, b.auto);
 }
 
 function liveCount(row, field, value) {
@@ -859,6 +935,7 @@ function tickedDrafts() {
   return $$('.plat[data-state="draft"]').filter(r => $('input[data-f="enabled"]', r)?.checked);
 }
 function updateSchedLabel() {
+  whenSays();                                           // a switch changed: the clips the times go to changed too
   const n = tickedDrafts().length, b = $('#sched');
   if (!b) return;
   $('#sched-label').textContent = n ? `Schedule ${n} post${n === 1 ? '' : 's'}` : 'Schedule';
