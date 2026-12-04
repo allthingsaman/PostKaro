@@ -185,8 +185,14 @@ the list of posts scrolls and the buttons stay in view; on a small screen the wh
 short question.
 
 **6. Watch it go.** The **Queue** page shows what's waiting. The **Posted** page shows the links to
-your live posts: the newest 300 first, with **Show more** at the bottom for the rest. Its All, Live, Failed
-and Cancelled counts cover every post.
+your live posts, newest first. Its All, Live, Failed and Cancelled counts cover every post.
+
+**Long lists come in pages (0.16).** The Posted and Queue pages, the list of videos, a video's clips and Studio show
+20 rows at a time. Under the list: how many there are ("Posts 21-40 of 610"), **Per page** (20, 50 or 100, kept for
+each list in this browser), **Previous**, the page number (pick any page) and **Next**. A list of 20 or fewer has
+no page bar. On a video with many clips the bar is above the clips too ("Clips #21-#40 of 97"). Schedule, Spread,
+Plan for me, the "All clips of this video" bar and Preview still work on every clip of the video, not only the page
+you see.
 
 ## Picking the times
 

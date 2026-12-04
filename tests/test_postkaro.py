@@ -1969,3 +1969,44 @@ class TestHoldServer(Base):
         r = self.post(f'/post/{yt}/cancel', {})
         self.assertEqual(r.json()['state'], 'cancelled')
         self.assertIn(('cancel', yt), self.fakes['youtube'].calls)    # the private video comes off YouTube too
+
+
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+class TestPages(Base):
+    """0.16: long lists come in pages. Posted is read one page at a time from the server; the Queue sends every post."""
+
+    def setUp(self):
+        super().setUp()
+        from starlette.testclient import TestClient
+        from postkaro import server
+        key = paths.app_info()['key']
+        self.c = TestClient(server.make_app(), base_url=f"http://127.0.0.1:{paths.app_info()['port']}")
+        self.c.cookies.set('pk', key)
+        self.h = {'X-PostKaro': key}
+        self.connect_all()
+        self.bid = kit.import_kit(clipkaro_project(self.tmp))
+
+    def many(self, n, state):
+        """n more clips of the video, each with a YouTube, Instagram and Facebook post in this state (3n posts)."""
+        t = db.now()
+        for no in range(100, 100 + n):
+            cid = db.run('INSERT INTO clips (batch_id, no, file, duration, size, title) VALUES (?,?,?,?,?,?)',
+                         (self.bid, no, 'x.mp4', 30, 1000, f'Clip {no}'))
+            for k, plat in enumerate(('youtube', 'instagram', 'facebook')):
+                db.run('INSERT INTO posts (clip_id, platform, state, when_utc, posted_at, updated) VALUES (?,?,?,?,?,?)',
+                       (cid, plat, state, db.iso(t + timedelta(minutes=no)), db.iso(t), db.iso(t)))   # equal times
+
+    def test_posted_pages_do_not_overlap_or_skip(self):
+        self.many(9, 'live')                                       # 27 live posts, all with the same time
+        seen = []
+        for offset in (0, 10, 20):
+            r = self.c.get(f'/api/posted?show=live&limit=10&offset={offset}').json()
+            self.assertEqual(r['total'], 27)
+            seen += [p['id'] for p in r['posts']]
+        self.assertEqual(len(seen), 27)
+        self.assertEqual(len(set(seen)), 27)                        # the id keeps equal times in one order
+        self.assertEqual(self.c.get('/api/posted?offset=x').status_code, 400)
+
+    def test_the_queue_is_not_cut_at_300(self):
+        self.many(110, 'scheduled')                                # 330 waiting posts
+        self.assertEqual(len(self.c.get('/api/queue').json()), 330)

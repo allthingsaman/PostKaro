@@ -86,6 +86,15 @@ at a time, so two big uploads never run together.
 - API: `POST /api/hold {batch | all | ids}` → `{held, removed, failed}`; `POST /api/resume {batch | all | ids,
   mode, start}` → `{resumed, failed}` (400 with the reason for keep with a passed time or a past start).
 
+**Pages** (`web/app.js`, 0.16): `pagerHTML(list, kind, total, label)` draws the bar (nothing at 20 or fewer),
+`pageItems` takes a page's rows, `pageAt[list]` holds the page while the app is open and `localStorage`
+`pk-page-size-<kind>` the size (20, 50, 100). One listener on `#main` turns pages for every list; `pagerDraw[list]`
+says what to redraw and where its first row is (keyboard use moves focus there). Posted asks the server for one page
+(`/api/posted?limit=&offset=`, ordered `updated DESC, id DESC` so pages never overlap); the Queue gets every post
+(no 300 cap since 0.16) and pages them itself; the videos and Studio page their lists in the page. A video's clips
+are all drawn and the ones off the page are `hidden`, because Schedule's window, Spread, the batch bar, the Schedule
+count and Preview read every clip from the page.
+
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.
 - `login=True`: the account is marked broken and the post fails with "reconnect".

@@ -136,6 +136,63 @@ async function busy(btn, fn) {
   }
 }
 
+// ---------------------------------------------------------------- pages (0.16)
+// A long list shows one page at a time: 20, 50 or 100 rows, picked per list (Posted, Queue, the videos, one video's
+// clips, Studio) and kept in this browser. The page bar shows only when a list is longer than the smallest page.
+const PAGE_SIZES = [20, 50, 100];
+const fmtCount = v => v.toLocaleString('en-IN');
+const pageAt = {};                                   // list -> the page it is on (while PostKaro is open)
+const pagerDraw = {};                                // list -> {draw, top: holds its first row, scroll: shown first}
+function pageSize(kind) {
+  let n = 0;
+  try { n = Number(localStorage.getItem('pk-page-size-' + kind)); } catch { /* storage off: the default */ }
+  return PAGE_SIZES.includes(n) ? n : PAGE_SIZES[0];
+}
+function pageNow(list, kind, total) {               // -> {page, pages, size, from, to}; a page past the end moves back
+  const size = pageSize(kind), pages = Math.max(1, Math.ceil(total / size));
+  const page = pageAt[list] = Math.min(Math.max(1, pageAt[list] || 1), pages);
+  return {page, pages, size, from: (page - 1) * size, to: Math.min(total, page * size)};
+}
+function pageItems(list, kind, items) {
+  const g = pageNow(list, kind, items.length);
+  return items.slice(g.from, g.to);
+}
+function pagerHTML(list, kind, total, what, range) {
+  if (total <= PAGE_SIZES[0]) return '';
+  const g = pageNow(list, kind, total);
+  return `<nav class="pager" data-pager="${esc(list)}" data-kind="${esc(kind)}" aria-label="Pages of ${esc(what.toLowerCase())}">
+    <p class="pager-count">${esc(what)} <b class="num">${range ? range(g) : `${g.from + 1}–${g.to}`}</b> of <b class="num">${fmtCount(total)}</b></p>
+    <label class="pager-size"><span>Per page</span><select class="select select-sm" data-pg="size">${PAGE_SIZES.map(n =>
+      `<option value="${n}" ${n === g.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="pager-nav">
+      <button type="button" class="btn btn-sm" data-pg="prev" ${g.page === 1 ? 'disabled' : ''}>${icon('chevron-left', 15)}Previous</button>
+      <label class="pager-at"><span>Page</span><select class="select select-sm num" data-pg="page">${Array.from({length: g.pages}, (_, i) =>
+        `<option value="${i + 1}" ${i + 1 === g.page ? 'selected' : ''}>${i + 1}</option>`).join('')}</select><span>of <span class="num">${g.pages}</span></span></label>
+      <button type="button" class="btn btn-sm" data-pg="next" ${g.page === g.pages ? 'disabled' : ''}>Next${icon('chevron-right', 15)}</button>
+    </div></nav>`;
+}
+async function turnPage(ctrl) {
+  const nav = ctrl.closest('.pager'), list = nav.dataset.pager, kind = nav.dataset.kind, how = ctrl.dataset.pg;
+  const keys = ctrl.matches(':focus-visible');           // used from the keyboard: focus follows to the new page
+  const now = pageAt[list] || 1;
+  if (how === 'size') {                                  // the first row on view stays on view
+    const from = (now - 1) * pageSize(kind), size = Number(ctrl.value);
+    try { localStorage.setItem('pk-page-size-' + kind, size); } catch { /* kept until the page is closed */ }
+    pageAt[list] = Math.floor(from / size) + 1;
+  } else pageAt[list] = how === 'page' ? Number(ctrl.value) : now + (how === 'next' ? 1 : -1);
+  const d = pagerDraw[list];
+  if (!d) return;
+  await d.draw();
+  const top = $(d.top), at = $(d.scroll || d.top);
+  if (!top || !at) return;
+  const head = $('.sticky-head'), stuck = head && getComputedStyle(head).position === 'sticky';
+  const y = at.getBoundingClientRect().top + scrollY - $('.topbar').offsetHeight - (stuck ? head.offsetHeight : 0) - (d.scroll ? 0 : 16);
+  if (y < scrollY) scrollTo(0, Math.max(0, y));          // the new page from its first row
+  if (keys) $('a[href], button:not([disabled]), input:not([disabled]), select, textarea, video[controls]', top)?.focus({preventScroll: true});
+}
+$('#main').addEventListener('click', e => { const b = e.target.closest('.pager button[data-pg]'); if (b) turnPage(b); });
+$('#main').addEventListener('change', e => { const s = e.target.closest('.pager select[data-pg]'); if (s) turnPage(s); });
+
 // dialogs (native <dialog>: focus stays inside, Esc closes)
 function dialog(html, onOk) {
   return new Promise(resolve => {
@@ -359,6 +416,7 @@ addEventListener('scroll', () => { const s = $('.sticky-head'); if (s) s.classLi
 
 async function home() {
   const list = await api('/batches');
+  pagerDraw.videos = {draw: home, top: '.vboard'};
   const none = PLATS.every(p => !acc(p));
   // one figure per column; a zero stays on the board, quieter
   const fig = (k, n, label, cls = '') => `<span class="fig f${k} ${n ? cls : 'zero'}"><b class="num">${n || 0}</b><small>${label}</small></span>`;
@@ -383,7 +441,7 @@ async function home() {
       <div class="section-head"><h2>Videos ${list.length ? `<span class="count-label">${list.length}</span>` : ''}</h2></div>
       ${list.length ? `<div class="vboard">
         <div class="vrow vhead" aria-hidden="true"><span></span><span>Video</span><span>To schedule</span><span>Scheduled</span><span>Live</span><span>Failed</span><span></span></div>
-        ${list.map(b => `
+        ${pageItems('videos', 'videos', list).map(b => `
         <a class="row vrow" href="#/post/${b.id}">
           ${b.first_clip ? thumb(`/media/thumb/${b.first_clip}`) : '<span class="thumb"></span>'}
           <span class="grow"><span class="title">${esc(b.title || b.project)}</span>
@@ -391,7 +449,7 @@ async function home() {
               b.held ? `<span class="held-note">${icon('pause', 13)}${b.held} on hold</span>` : ''}</span></span>
           ${fig(1, b.drafts, 'to schedule')}${fig(2, b.scheduled, 'scheduled')}${fig(3, b.live, 'live', 'live')}${fig(4, b.failed, 'failed', 'bad')}
           <span class="go">${icon('chevron-right')}</span>
-        </a>`).join('')}</div>`
+        </a>`).join('')}</div>${pagerHTML('videos', 'videos', list.length, 'Videos')}`
       : `<div class="empty">
           <h2>No videos yet</h2>
           <p>Finish a video in ClipKaro and click its “Post them” link, or paste a project folder in Add a video.</p></div>`}
@@ -514,12 +572,16 @@ async function batchPage(id) {
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
       less reach. You decide. Your own channels are listed in <a class="link" href="#/accounts">Accounts</a>.</span></div>`}
+    ${pagerHTML('clips-' + id, 'clips', live.length, 'Clips')}
     <div id="clips">${live.map(c => clipHTML(c, b.studio)).join('')}</div>
+    ${pagerHTML('clips-' + id, 'clips', live.length, 'Clips')}
     ${live.length ? '' : `<div class="empty batch-notice"><h2>No clips left</h2>
       <p>Every clip of this video was removed. Restore one below.</p></div>`}
     ${removed.length ? `<section class="removed"><details class="disclose"><summary>${icon('chevron-right', 14)}Removed clips (${removed.length})</summary>
       <div class="list">${removed.map(c => `<div class="row"><span class="grow"><span class="title">#${c.no} ${esc(c.title)}</span></span>
         <button class="btn btn-sm" data-restore="${c.id}">${icon('undo-2', 14)}Restore</button></div>`).join('')}</div></details></section>` : ''}`;
+  pagerDraw['clips-' + id] = {draw: () => clipPage(id), top: '#clips', scroll: `.pager[data-pager="clips-${id}"]`};
+  clipPage(id);
   wireBatch(id, b, live);
   $('#hold')?.addEventListener('click', e => holdPosts({batch: Number(id)}, holdable, e.currentTarget, () => batchPage(id)));
   $('#resume')?.addEventListener('click', e => resumePosts({batch: Number(id)}, held, e.currentTarget, () => batchPage(id)));
@@ -541,6 +603,16 @@ async function batchPage(id) {
   updateSchedLabel();
   refreshHints();
   timer = setInterval(() => refreshStates(id), 5000);
+}
+
+// 0.16: a video with many clips shows one page of them. The other clips stay in the page, hidden, so Schedule,
+// Spread, Plan for me, "All clips of this video" and Preview still work on every clip, as before.
+function clipPage(bid) {
+  const list = 'clips-' + bid, els = $$('#clips > .clip'), g = pageNow(list, 'clips', els.length);
+  els.forEach((el, i) => { el.hidden = i < g.from || i >= g.to; });
+  const nos = els.map(el => $('.clip-no', el)?.textContent || '');
+  const html = pagerHTML(list, 'clips', els.length, 'Clips', r => `#${nos[r.from]}–#${nos[r.to - 1]}`);
+  $$(`.pager[data-pager="${list}"]`).forEach(n => { n.outerHTML = html; });
 }
 
 function clipHTML(c, studio = false) {
@@ -1016,25 +1088,28 @@ function pvShow() {
 
 // ---------------------------------------------------------------- Queue
 
-const MISSED_SHOWN = 5;                  // the missed posts fold up after these; "Show the other N" opens them
-let queueAllMissed = false;
 async function queuePage() {
   const [list] = await Promise.all([api('/queue'), loadState()]);   // the catch-up bar reads S.catchup
   const missed = list.filter(p => p.state === 'missed'), held = list.filter(p => p.state === 'held');
   const holdable = list.filter(p => HOLDABLE.includes(p.state));
+  // the board's order: on hold, then by time (one section a day), then missed; a page shows a slice of it (0.16), and
+  // a day cut by the page's edge shows its name again on the next page
+  const order = [...held, ...list.filter(p => p.state !== 'missed' && p.state !== 'held'), ...missed];
   const groups = [];
-  for (const p of list.filter(p => p.state !== 'missed' && p.state !== 'held')) {
-    const d = p.when ? dayLabel(p.when) : 'Now';
+  for (const p of pageItems('queue', 'queue', order)) {
+    const d = p.state === 'held' ? 'held' : p.state === 'missed' ? 'missed' : p.when ? dayLabel(p.when) : 'Now';
     if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
     groups[groups.length - 1].items.push(p);
   }
-  const shown = queueAllMissed ? missed : missed.slice(0, MISSED_SHOWN);
-  const missedDay = missed.length ? `<section class="board-day board-missed"><h2 class="board-date">Missed
+  pagerDraw.queue = {draw: queuePage, top: '.board'};
+  const section = g => g.d === 'held' ? `<section class="board-day board-held">
+      <h2 class="board-date">On hold <span class="count-label">${held.length}</span></h2>
+      <div class="list">${g.items.map(p => qRow(p, whenText(p.when))).join('')}</div></section>`
+    : g.d === 'missed' ? `<section class="board-day board-missed"><h2 class="board-date">Missed
       <span class="count-label">${missed.length}</span></h2>
-      <div class="list">${shown.map(p => qRow(p, whenText(p.when))).join('')}</div>
-      ${missed.length > MISSED_SHOWN ? `<button type="button" class="btn btn-sm board-more" id="q-more"
-        aria-expanded="${queueAllMissed}">${queueAllMissed ? 'Show fewer' : `Show the other ${missed.length - MISSED_SHOWN}`}</button>` : ''}
-    </section>` : '';
+      <div class="list">${g.items.map(p => qRow(p, whenText(p.when))).join('')}</div></section>`
+    : `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
+      <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`;
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Queue</h1>
       <p class="lead">Posts waiting for their time. YouTube and Facebook go live by themselves; Instagram needs this
@@ -1042,14 +1117,10 @@ async function queuePage() {
       ${holdable.length ? `<div class="actions"><button class="btn" id="hold-all" title="Stop every scheduled post from going out until you resume them, also on YouTube and Facebook">${icon('pause', 16)}Hold everything</button></div>` : ''}</div>
     ${held.length ? heldBanner(held, true) : ''}
     ${catchupBar(S.catchup)}
-    ${groups.length || missed.length || held.length ? `<div class="board">${QHEAD}${held.length ? `<section class="board-day board-held">
-      <h2 class="board-date">On hold <span class="count-label">${held.length}</span></h2>
-      <div class="list">${held.map(p => qRow(p, whenText(p.when))).join('')}</div></section>` : ''}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
-      <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}${missedDay}</div>`
+    ${order.length ? `<div class="board">${QHEAD}${groups.map(section).join('')}</div>${pagerHTML('queue', 'queue', order.length, 'Posts')}`
       : `<div class="empty"><h2>Nothing waiting</h2>
           <p>Scheduled posts show up here until they go live.</p>
           <a class="btn" href="#/">${icon('arrow-left', 14)}Go to Post</a></div>`}`;
-  $('#q-more')?.addEventListener('click', () => { queueAllMissed = !queueAllMissed; queuePage(); });
   $('#hold-all')?.addEventListener('click', e => holdPosts({all: true}, holdable, e.currentTarget, queuePage));
   $('#resume')?.addEventListener('click', e => resumePosts({all: true}, held, e.currentTarget, queuePage));
   $('#cu-start')?.addEventListener('click', e => catchupStart(e.currentTarget));
@@ -1165,17 +1236,18 @@ $('#main').addEventListener('click', async e => {
 
 // ---------------------------------------------------------------- Posted
 
-const POSTED_PAGE = 300;
-const fmtCount = v => v.toLocaleString('en-IN');
-let postedFilter = 'all', postedLimit = POSTED_PAGE;
+let postedFilter = 'all';
 async function postedPage() {
-  const [r, gaps] = await Promise.all([api(`/posted?show=${postedFilter}&limit=${postedLimit}`),
+  // one page at a time from the server (0.16): its numbers are read only for the posts shown
+  const size = pageSize('posted'), page = pageAt.posted || 1;
+  const [r, gaps] = await Promise.all([api(`/posted?show=${postedFilter}&limit=${size}&offset=${(page - 1) * size}`),
                                        api('/numbers/gaps').catch(() => [])]);
   const {posts: shown, counts, total} = r;                // counts cover every post, not only the page shown
+  if (pageNow('posted', 'posted', total).page !== page) return postedPage();   // fewer pages now: the last one
+  pagerDraw.posted = {draw: postedPage, top: '.list.posted'};
   const all = counts.live + counts.failed + counts.cancelled;
   const seg = [['all', 'All', all], ['live', 'Live', counts.live], ['failed', 'Failed', counts.failed],
                ['cancelled', 'Cancelled', counts.cancelled]];
-  const rest = total - shown.length;
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Posted</h1><p class="lead">Everything PostKaro sent, newest first.</p></div>
       ${all ? `<div class="seg" role="group" aria-label="Show">${seg.map(([k, label, c]) =>
@@ -1186,21 +1258,11 @@ async function postedPage() {
       : `Press <b>Reconnect</b> on ${NAMES[g.platform]} in <a class="link" href="#/accounts">Accounts</a> and allow everything: PostKaro asks to read your posts' numbers (read only).`}
       Until then it shows likes and comments.</span></div>`).join('')}
     ${shown.length ? `<div class="list posted">${QHEAD}${shown.map(p => qRow(p, whenText(p.posted || p.updated))).join('')}</div>
-      ${rest > 0 ? `<div class="more"><p class="muted">Showing the newest <span class="num">${fmtCount(shown.length)}</span>
-        of <span class="num">${fmtCount(total)}</span>.</p>
-        <button type="button" class="btn" id="posted-more">Show ${fmtCount(Math.min(POSTED_PAGE, rest))} more</button></div>` : ''}`
+      ${pagerHTML('posted', 'posted', total, 'Posts')}`
       : `<div class="empty">
           <h2>${all ? 'Nothing here' : 'Nothing posted yet'}</h2>
           <p>${all ? 'No posts match this filter.' : 'Live posts and their links show up here, with anything that failed.'}</p></div>`}`;
-  $$('[data-filter]').forEach(b => b.onclick = () => { postedFilter = b.dataset.filter; postedLimit = POSTED_PAGE; postedPage(); });
-  const more = $('#posted-more');
-  if (more) more.onclick = async () => {
-    const had = shown.length;
-    postedLimit += POSTED_PAGE;
-    more.classList.add('is-loading');
-    await postedPage();
-    $$('.posted .q-row:not(.qhead) .info a')[had]?.focus();   // the button is redrawn: focus goes to the first new post
-  };
+  $$('[data-filter]').forEach(b => b.onclick = () => { postedFilter = b.dataset.filter; pageAt.posted = 1; postedPage(); });
 }
 
 // ---------------------------------------------------------------- Accounts
@@ -1404,11 +1466,12 @@ async function connect(name, btn) {
 
 async function studioHome() {
   const list = await api('/studio');
+  pagerDraw.studio = {draw: studioHome, top: '.studio-group'};
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Studio</h1>
       <p class="lead">Fix a finished clip by clicking: move its start or end, correct a caption word, change the
         framing, switch an emoji or a sound off. Only that clip is made again; your posts keep their texts.</p></div></div>
-    ${list.length ? list.map(b => `
+    ${list.length ? pageItems('studio', 'studio', list).map(b => `
       <section class="section studio-group">
         <div class="section-head"><h2>${esc(b.title)} <span class="count-label">${b.clips.length}</span></h2>
           <a class="link" href="#/post/${b.id}">Posts</a></div>
@@ -1417,7 +1480,7 @@ async function studioHome() {
             <img class="studio-thumb" src="${c.thumb}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'studio-thumb'}))">
             <span class="studio-tile-text"><span class="num">#${c.no}</span> ${esc(c.title)}<small class="num">${fmtDur(c.duration)}</small></span>
           </a>`).join('')}</div>
-      </section>`).join('')
+      </section>`).join('') + pagerHTML('studio', 'studio', list.length, 'Videos')
     : `<div class="empty"><h2>Nothing to fix yet</h2>
         <p>Videos added from a ClipKaro project folder show up here (ClipKaro v2.10 or newer).</p></div>`}`;
 }

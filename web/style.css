@@ -455,8 +455,6 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 
 .posted .q-row { border-bottom: var(--rule-hair) solid var(--color-rule); }
 .posted .q-row .time { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
-/* "Showing the newest 300 of …" and the button for the next page, under the list */
-.more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-md); padding: var(--space-lg) 0; }
 .posted .qhead { color: var(--color-muted); border-bottom: var(--rule-ink) solid var(--color-rule-ink); }
 
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--color-ink); }
@@ -830,7 +828,6 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 /* the missed posts: their own day on the board, a past date and time in small type, the rest folded */
 .board .board-missed .q-row .time { font: 500 var(--text-sm)/1.3 var(--font-body); white-space: nowrap; }
 .board-date .count-label { font: 500 var(--text-md)/1 var(--font-body); letter-spacing: 0; color: var(--color-on-band-muted); }
-.board .board-more { grid-column: 1 / -1; justify-self: start; margin-top: var(--space-md); }
 @media (max-width: 40rem) {
   .catchup { padding: var(--space-md); }
 }
@@ -868,4 +865,25 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 @media (max-width: 40rem) {
   .held-banner { padding: var(--space-md); }
   .hold-plats li { flex-direction: column; gap: var(--space-2xs); }
+}
+
+/* ---------- 0.16 pages: a long list one page at a time (20, 50 or 100 rows), under the list ---------- */
+.pager {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg);
+  padding: var(--space-lg) 0; font-size: var(--text-sm);
+}
+.pager-count { margin-right: auto; color: var(--color-muted); }
+.pager-count b { font-weight: 600; color: var(--color-ink); }
+.pager-size, .pager-at { display: inline-flex; align-items: center; gap: var(--space-xs); font-weight: 500; white-space: nowrap; }
+.pager-size > span, .pager-at > span { color: var(--color-muted); }
+.pager-at > span .num { color: var(--color-ink); font-weight: 600; }
+.pager .select-sm { min-width: 4.5rem; }
+.pager-nav { display: inline-flex; align-items: center; gap: var(--space-sm); }
+.pager-nav .btn-sm { gap: var(--space-2xs); }
+.board + .pager { padding-top: var(--space-md); }
+#clips + .pager { padding-top: var(--space-md); }
+@media (max-width: 40rem) {
+  .pager { gap: var(--space-sm) var(--space-md); }
+  .pager-count { flex-basis: 100%; }
+  .pager-nav { flex: 1 1 100%; justify-content: space-between; }
 }

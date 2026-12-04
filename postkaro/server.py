@@ -544,12 +544,14 @@ def post_action(request, body):
     return post_view(db.post(pid), db.one('SELECT * FROM clips WHERE id=?', (p['clip_id'],)), s)
 
 
-def listing(states, order, limit=300):
+def listing(states, order, limit=None, offset=0):
+    """Posts in these states with their clip and video. limit None: all of them (the Queue pages them itself)."""
     s = settings.load()
     out = []
+    page = f' LIMIT {int(limit)} OFFSET {int(offset)}' if limit else ''
     for p in db.rows(f"SELECT p.*, c.no, c.title clip_title, c.duration, c.size, b.project, b.title video, b.id batch "
                      f"FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
-                     f"WHERE p.state IN ({','.join('?' * len(states))}) ORDER BY {order} LIMIT {limit}", states):
+                     f"WHERE p.state IN ({','.join('?' * len(states))}) ORDER BY {order}{page}", states):
         v = post_view(p, {'duration': p['duration'], 'size': p['size']}, s)
         v.update(no=p['no'], clip_title=p['clip_title'], video=p['video'] or p['project'], batch=p['batch'],
                  clip_id=p['clip_id'], thumb=f"/media/thumb/{p['clip_id']}",
@@ -560,6 +562,7 @@ def listing(states, order, limit=300):
 
 
 def queue(request, body):
+    # every waiting post (0.16: no longer cut at 300; one video's 97 clips on 3 platforms are 291 posts)
     return listing((*db.ACTIVE, 'missed', 'held'), "COALESCE(p.when_utc, '0'), p.id")
 
 
@@ -596,16 +599,18 @@ POSTED_SHOW = {'all': db.DONE, 'live': ('live',), 'failed': ('failed',), 'cancel
 
 
 def posted(request, body):
-    """Done posts, newest first. ?show=all|live|failed|cancelled, ?limit= how many (a page is 300).
+    """Done posts, newest first, one page at a time. ?show=all|live|failed|cancelled, ?limit= how many (the page's
+    20, 50 or 100), ?offset= how many newer ones come before it.
     -> {posts, counts: {live, failed, cancelled} over every post, total: how many match ?show}"""
     states = POSTED_SHOW.get(request.query_params.get('show', 'all'))
     if not states:
         raise ApiError('Unknown filter.')
     try:
         limit = max(1, min(int(request.query_params.get('limit', 300)), 5000))
+        offset = max(0, int(request.query_params.get('offset', 0)))
     except ValueError:
-        raise ApiError('The limit must be a number.')
-    out = listing(states, 'p.updated DESC', limit)
+        raise ApiError('The limit and offset must be numbers.')
+    out = listing(states, 'p.updated DESC, p.id DESC', limit, offset)      # the id keeps pages apart on equal times
     for v in out:                                  # how a live post did (0.10): its best reading
         if v['state'] == 'live':
             b = stats.best(stats.readings(v['id']))
