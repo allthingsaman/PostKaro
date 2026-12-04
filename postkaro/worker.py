@@ -15,7 +15,7 @@ Catch up (catchup.py, 0.12) sends the missed ones one at a time, a set gap apart
 import json
 import threading
 import traceback
-from datetime import timedelta
+from datetime import date, timedelta
 
 from . import catchup, db, notify, settings
 from .platforms import get as platform
@@ -31,6 +31,7 @@ PROCESSING_LIMIT = timedelta(hours=2)
 LIVE_LIMIT = timedelta(hours=1)             # remote-scheduled post still not live this long after its time
 REUPLOAD_AFTER = timedelta(hours=23)        # an Instagram upload expires after 24 h
 WARN_DAYS = (7, 1)
+WAIT_TAG = 'Waiting: '                      # 0.18: how the error of a post waiting for its account's limit begins
 
 progress = {}                               # post id -> 0..1 while uploading (shown on the page)
 _locks, _guard = {}, threading.Lock()
@@ -102,9 +103,12 @@ def step(pid, now, s):
                 when = None
             if when and when - now < plat.min_ahead:
                 when = None                                 # too close to schedule: post at once
+            if wait_limit(p, acc, now):
+                return                                      # 0.18: the account waits for a limit (daily uploads)
             if when is None and p['when_utc']:
                 db.update_post(pid, when_utc=None)
             p['when'] = when
+            missing_file(p)                                 # 0.18: a clip file that is gone fails in plain words
             db.update_post(pid, state='uploading', error=None, account=acc['account_id'])   # every later step uses it
             progress[pid] = 0.0
             remote = plat.upload(p, acc, lambda f: progress.__setitem__(pid, max(0.0, min(1.0, f))))
@@ -113,6 +117,7 @@ def step(pid, now, s):
             db.update_post(pid, state='processing', remote_id=str(remote.get('id')), remote=remote,
                            prepared_at=db.iso(now), attempts=0, next_try=None, note=note)
             db.log(pid, 'uploaded')
+            clear_limit(acc)
         elif st == 'processing':
             status, info = plat.poll(p, acc)
             if status == 'processing':
@@ -231,11 +236,86 @@ def step_publish(p, now, s, grace):
         db.update_post(p['id'], state='scheduled', remote_id=None, remote={}, prepared_at=None)
         db.log(p['id'], 'upload expired: uploading again')
         return
+    if wait_limit(p, acc, now):
+        return
     db.update_post(p['id'], state='publishing')
     res = plat.publish(p, acc) or {}
     remote = {**p['remote'], **res}
     db.update_post(p['id'], remote=remote)
+    clear_limit(acc)
     live(p, res.get('url'), now)
+
+
+# ---------- 0.18: limits on a whole account, and a clip file that is gone ----------
+
+def at_text(t, now, s=None):
+    """'at 18:20', 'tomorrow at 01:20' or 'on Dec 6 at 09:00', in the user's time."""
+    s = s or settings.load()
+    a, b = settings.to_local(t, s), settings.to_local(now, s)
+    d = (date.fromisoformat(a[:10]) - date.fromisoformat(b[:10])).days
+    day = '' if d <= 0 else 'tomorrow ' if d == 1 else f'on {date.fromisoformat(a[:10]):%b} {int(a[8:10])} '
+    return f'{day}at {a[11:16]}'
+
+
+def _save_extra(acc, extra):
+    acc['extra'] = extra
+    db.run('UPDATE accounts SET extra=? WHERE platform=? AND account_id=?',
+           (json.dumps(extra), acc['platform'], acc['account_id']))
+
+
+def limit_until(acc, now):
+    """When the account's limit lifts (it reached YouTube's daily uploads, or Meta's guard), or None."""
+    t = db.parse(((acc or {}).get('extra') or {}).get('limit_until'))
+    return t if t and t > now else None
+
+
+def wait_limit(p, acc, now):
+    """Before an upload or a publish: while the account waits for a limit, the post waits with it (no try is
+    made, so no try is wasted). -> True when it waits."""
+    until = limit_until(acc, now)
+    if not until:
+        return False
+    why = acc['extra'].get('limit_why') or 'The account reached a limit.'
+    db.update_post(p['id'], next_try=db.iso(until), error=f'{WAIT_TAG}{why} PostKaro tries again {at_text(until, now)}.')
+    return True
+
+
+def hit_limit(p, st, e, now):
+    """A platform said the account reached a limit (PlatformError.wait): the post goes back a step and waits, and so
+    do the account's other posts; one notification when the limit starts, not one per post or per try."""
+    until = now + e.wait
+    acc = db.post_account(db.post(p['id']) or p)
+    first = True
+    if acc:
+        extra = dict(acc.get('extra') or {})
+        first = not extra.get('limit_since')
+        _save_extra(acc, {**extra, 'limit_until': db.iso(until), 'limit_why': str(e),
+                          'limit_since': extra.get('limit_since') or db.iso(now)})
+    back = {'uploading': 'scheduled', 'publishing': 'waiting'}.get(st, st)
+    at = at_text(until, now)
+    db.update_post(p['id'], state=back, next_try=db.iso(until), error=f'{WAIT_TAG}{e} PostKaro tries again {at}.')
+    db.log(p['id'], f'waits for a limit until {db.iso(until)}: {e}')
+    if first:
+        who = f' ({acc["name"]})' if acc and acc.get('name') else ''
+        notify.send(f'⏸ {settings.NAMES[p["platform"]]}{who}: {e} Its posts wait; PostKaro tries again {at}.')
+
+
+def clear_limit(acc):
+    """Something went through: the account's limit is over."""
+    extra = (acc or {}).get('extra') or {}
+    if any(k.startswith('limit_') for k in extra):
+        _save_extra(acc, {k: v for k, v in extra.items() if not k.startswith('limit_')})
+
+
+def missing_file(p):
+    """A clip whose video file is gone (deleted, or its folder moved) can't be posted: say so plainly, at once,
+    instead of trying again three times with a raw error."""
+    from pathlib import Path
+    f = (p.get('clip') or {}).get('file')
+    if f and not Path(f).exists():
+        short = '/'.join(Path(f).parts[-3:])
+        raise PlatformError(f"The clip's video file is gone (…/{short}). It was deleted, or its folder was moved. "
+                            f"Make the clip again in ClipKaro, or cancel this post.")
 
 
 def live(p, url, now=None):
@@ -251,12 +331,15 @@ def fail(p, reason):
 
 
 def missed(p, when):
+    # 0.18: a post kept back by its account's limit (see wait_limit) says so, not "the laptop was off"
+    limit = (p.get('error') or '').startswith(WAIT_TAG)
+    while_ = 'its account was waiting for a daily limit' if limit else 'this laptop was off'
     db.update_post(p['id'], state='missed')
-    db.log(p['id'], 'missed its time (the laptop was off)')
+    db.log(p['id'], f"missed its time ({'a limit on the account kept it back' if limit else 'the laptop was off'})")
     if settings.load()['catchup'].get('on'):          # 0.12: catch up sends it in its turn
-        return notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while this laptop was off: '
+        return notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while {while_}: '
                            f'catch up sends it in its turn.')
-    notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while this laptop was off. '
+    notify.send(f'⏰ {label(p)} was due on {settings.NAMES[p["platform"]]} while {while_}. '
                 f'Open PostKaro to post it now, pick a new time or skip it, or catch up on the Queue page.',
                 urgent=True)
 
@@ -268,6 +351,8 @@ def problem(p, st, e, now):
             db.run("UPDATE accounts SET status='broken', problem=? WHERE platform=? AND account_id=?",
                    (str(e), acc['platform'], acc['account_id']))
         return fail(p, f'{e} Reconnect on the Accounts page, then press Retry.')
+    if getattr(e, 'wait', None):
+        return hit_limit(p, st, e, now)
     n = int(p['attempts'] or 0)
     waits = RETRY_PATIENT if getattr(e, 'patient', False) else RETRY
     if e.retry and n < len(waits):

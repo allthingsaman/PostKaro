@@ -29,6 +29,8 @@ SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'bus
           'pages_manage_engagement', 'pages_read_user_content',        # these two: Facebook custom thumbnails
           'instagram_manage_insights', 'read_insights']                   # 0.10: read-only numbers (views, watch time)
 TIMEOUT = (30, 900)
+SPAM_LIMIT_WAIT = timedelta(hours=1)        # 0.18: "We limit how often you can post": the account waits, then tries
+IG_LIMIT_WAIT = timedelta(hours=2)          # Instagram's posts in 24 hours (a rolling clock): a slot frees up later
 
 
 def _app():
@@ -75,9 +77,12 @@ def _err(e, status=0):
         return PlatformError(f'The Meta login no longer works ({msg}).', login=True)
     if code in (10, 200) or (isinstance(code, int) and 200 <= code < 300):
         return PlatformError(f'A permission is missing ({msg}). Reconnect and allow everything Meta asks.', login=True)
-    if code == 9 and sub == 2207042:
-        return PlatformError('Instagram\'s daily posting limit is reached. Try again tomorrow.')
-    if code in (1, 2, 4, 17, 24, 32, 341, 368, 613, 9007) or e.get('is_transient') or status >= 500:
+    if code == 9 and sub == 2207042:                 # 0.18: limits wait (the account's posts try again later)
+        return PlatformError("This Instagram account reached its limit of posts in 24 hours.", wait=IG_LIMIT_WAIT)
+    if code == 368 or 'limit how often' in msg.lower():
+        return PlatformError("Meta is limiting how often this account can post (its guard against spam). It usually "
+                             "lifts within a few hours.", wait=SPAM_LIMIT_WAIT)
+    if code in (1, 2, 4, 17, 24, 32, 341, 613, 9007) or e.get('is_transient') or status >= 500:
         return PlatformError(f'Meta is busy or the video is not ready yet ({msg}).', retry=True)
     if code == 25 and sub == 2207050:
         return PlatformError('Instagram has restricted this account. Check it in the Instagram app.')
@@ -374,7 +379,7 @@ class Instagram(Platform):
         if first.get('code'):
             return PlatformError(f"Instagram's upload server did not take the video ({str(first.get('message'))[:140]}, "
                                  f"Meta error {first['code']}).", retry=True, patient=True)
-        return PlatformError(str(e), retry=e.retry, login=e.login, patient=e.retry)
+        return PlatformError(str(e), retry=e.retry, login=e.login, patient=e.retry, wait=e.wait)
 
     def poll(self, post, account):
         token = _user(account)['token']

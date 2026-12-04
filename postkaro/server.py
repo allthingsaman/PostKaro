@@ -148,6 +148,7 @@ def post_view(p, clip, s):
             'body': p['body'], 'when': settings.to_local(when, s) if when else '', 'state': p['state'],
             'url': p['url'], 'error': p['error'], 'note': p.get('note'), 'errors': errors, 'warnings': warnings,
             'account': p.get('account') or '',
+            'posted': settings.to_local(db.parse(p['posted_at']), s) if p.get('posted_at') else '',   # 0.18
             'progress': worker.progress.get(p['id']), 'attempts': p['attempts'],
             'hashtags': len(rules.hashtags(p['body'])), 'chars': len(p['body'] or ''),
             'title_chars': len(p['title'] or ''), 'desc_bytes': len((p['body'] or '').encode('utf-8'))}
@@ -162,7 +163,7 @@ def clip_view(c):
     return {'id': c['id'], 'no': c['no'], 'title': c['title'], 'duration': c['duration'], 'score': c['score'],
             'deep': bool(c['deep']), 'removed': bool(c['removed']), 'warnings': warn,
             'exists': f.exists(), 'media': f"/media/clip/{c['id']}?v={v}",
-            'thumb': cover_url(c) or f"/media/thumb/{c['id']}?v={v}", 'cover': cover_url(c),
+            'thumb': cover_url(c) or (f"/media/thumb/{c['id']}?v={v}" if f.exists() else None), 'cover': cover_url(c),
             'cover_kind': c.get('cover_kind'), 'cover_ms': c.get('cover_ms'), 'cover_text': covers.describe(c)}
 
 
@@ -209,7 +210,7 @@ def state(request, body):
 
 def batches(request, body):
     active = ','.join(f"'{x}'" for x in (*db.ACTIVE, 'missed'))
-    return db.rows('SELECT b.id, b.project, b.title, b.channel, b.created, '
+    rows = db.rows('SELECT b.id, b.project, b.title, b.channel, b.created, '
                    'COUNT(DISTINCT CASE WHEN c.removed=0 THEN c.id END) clips, '
                    'MIN(CASE WHEN c.removed=0 THEN c.id END) first_clip, '
                    "SUM(p.state='draft' AND p.enabled AND c.removed=0) drafts, "
@@ -217,6 +218,11 @@ def batches(request, body):
                    "SUM(p.state='live') live, SUM(p.state='failed') failed, SUM(p.state='held') held "
                    'FROM batches b LEFT JOIN clips c ON c.batch_id=b.id LEFT JOIN posts p ON p.clip_id=c.id '
                    'GROUP BY b.id ORDER BY b.id DESC')
+    for r in rows:                                 # 0.18: no still frame to ask for when the clip's file is gone
+        f = r['first_clip'] and db.one('SELECT file FROM clips WHERE id=?', (r['first_clip'],))
+        if f and not Path(f['file'] or '').exists():
+            r['first_clip'] = None
+    return rows
 
 
 def batch(request, body):
@@ -551,21 +557,46 @@ def post_action(request, body):
     return post_view(db.post(pid), db.one('SELECT * FROM clips WHERE id=?', (p['clip_id'],)), s)
 
 
-def listing(states, order, limit=None, offset=0):
-    """Posts in these states with their clip and video. limit None: all of them (the Queue pages them itself)."""
+def listing(states, order, limit=None, offset=0, ids=None):
+    """Posts in these states with their clip and video. limit None: all of them (the Queue pages them itself).
+    ids (0.18): only these posts, in this order."""
     s = settings.load()
     out = []
     page = f' LIMIT {int(limit)} OFFSET {int(offset)}' if limit else ''
-    for p in db.rows(f"SELECT p.*, c.no, c.title clip_title, c.duration, c.size, b.project, b.title video, b.id batch "
+    only = f" AND p.id IN ({','.join(str(int(i)) for i in ids) or '0'})" if ids is not None else ''
+    for p in db.rows(f"SELECT p.*, c.no, c.title clip_title, c.duration, c.size, c.file clip_file, c.cover, c.cover_v, "
+                     f"b.project, b.title video, b.id batch "
                      f"FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
-                     f"WHERE p.state IN ({','.join('?' * len(states))}) ORDER BY {order}{page}", states):
+                     f"WHERE p.state IN ({','.join('?' * len(states))}){only} ORDER BY {order}{page}", states):
         v = post_view(p, {'duration': p['duration'], 'size': p['size']}, s)
         v.update(no=p['no'], clip_title=p['clip_title'], video=p['video'] or p['project'], batch=p['batch'],
-                 clip_id=p['clip_id'], thumb=f"/media/thumb/{p['clip_id']}",
+                 clip_id=p['clip_id'],                    # 0.18: no still frame when the clip's file is gone
+                 thumb=cover_url({'id': p['clip_id'], 'cover': p['cover'], 'cover_v': p['cover_v']})
+                 or (f"/media/thumb/{p['clip_id']}" if Path(p['clip_file'] or '').exists() else None),
                  posted=settings.to_local(db.parse(p['posted_at']), s) if p['posted_at'] else '',
                  updated=settings.to_local(db.parse(p['updated']), s) if p['updated'] else '')
         out.append(v)
+    if ids is not None:
+        at = {int(i): k for k, i in enumerate(ids)}
+        out.sort(key=lambda v: at[v['id']])
     return out
+
+
+def by_views(states):
+    """0.18: these posts' ids, most views first (each post's best reading, as the Posted page shows it); posts
+    without numbers after, newest first, as before."""
+    readings = {}
+    for r in db.rows('SELECT post_id, taken, age_days, data FROM stats ORDER BY post_id, taken'):
+        readings.setdefault(r['post_id'], []).append({**r, 'data': json.loads(r['data'] or '{}')})
+
+    def views(pid):
+        b = stats.best(readings.get(pid, []))
+        return (stats.numbers(b['data']).get('reach') or 0) if b else -1
+
+    ids = [r['id'] for r in db.rows(
+        f"SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
+        f"WHERE p.state IN ({','.join('?' * len(states))}) ORDER BY p.updated DESC, p.id DESC", states)]
+    return sorted(ids, key=lambda i: -views(i))           # a stable sort: equal views keep newest first
 
 
 def queue(request, body):
@@ -575,11 +606,11 @@ def queue(request, body):
 
 # ---------- hold (0.15): stop scheduled posts from going out, and send them on later ----------
 
-def _hold_ids(body, held):
+def _hold_ids(body, held, state=None):
     if body.get('all'):
-        return hold.ids_for(None, held)
+        return hold.ids_for(None, held, state)
     if body.get('batch'):
-        return hold.ids_for(int(body['batch']), held)
+        return hold.ids_for(int(body['batch']), held, state)
     return [int(i) for i in body.get('ids') or []]
 
 
@@ -602,12 +633,32 @@ def resume_posts(request, body):
     return r
 
 
+def retry_posts(request, body):
+    """0.18: {batch | all | ids, mode: keep | every | drafts, every: minutes, start}: send failed posts again.
+    -> {retried, failed: [{id, clip, platform, why}]} (failed: left as they were, e.g. the clip file is gone)."""
+    s = settings.load()
+    try:
+        start = settings.from_local(body['start'], s) if body.get('start') else None
+    except ValueError:
+        raise ApiError('Type the start as a date and a time.')
+    try:
+        every = float(body['every']) if body.get('every') not in (None, '') else None
+    except (TypeError, ValueError):
+        raise ApiError('Type the gap as a number.')
+    try:
+        r = hold.retry(_hold_ids(body, held=False, state='failed'), body.get('mode') or 'keep', start, every=every)
+    except ValueError as e:
+        raise ApiError(str(e))
+    poke()
+    return r
+
+
 POSTED_SHOW = {'all': db.DONE, 'live': ('live',), 'failed': ('failed',), 'cancelled': ('cancelled',)}
 
 
 def posted(request, body):
     """Done posts, newest first, one page at a time. ?show=all|live|failed|cancelled, ?limit= how many (the page's
-    20, 50 or 100), ?offset= how many newer ones come before it.
+    20, 50 or 100), ?offset= how many newer ones come before it, ?sort=views (0.18): most views first.
     -> {posts, counts: {live, failed, cancelled} over every post, total: how many match ?show}"""
     states = POSTED_SHOW.get(request.query_params.get('show', 'all'))
     if not states:
@@ -617,7 +668,10 @@ def posted(request, body):
         offset = max(0, int(request.query_params.get('offset', 0)))
     except ValueError:
         raise ApiError('The limit and offset must be numbers.')
-    out = listing(states, 'p.updated DESC, p.id DESC', limit, offset)      # the id keeps pages apart on equal times
+    if request.query_params.get('sort') == 'views':
+        out = listing(states, 'p.id', ids=by_views(states)[offset:offset + limit])
+    else:
+        out = listing(states, 'p.updated DESC, p.id DESC', limit, offset)  # the id keeps pages apart on equal times
     for v in out:                                  # how a live post did (0.10): its best reading
         if v['state'] == 'live':
             b = stats.best(stats.readings(v['id']))
@@ -872,6 +926,7 @@ def routes():
         R('/api/batch/{id:int}/platform', api(batch_platform), methods=['POST']),
         R('/api/batch/{id:int}/account', api(batch_account), methods=['POST']),
         R('/api/hold', api(hold_posts), methods=['POST']), R('/api/resume', api(resume_posts), methods=['POST']),
+        R('/api/retry', api(retry_posts), methods=['POST']),
         R('/api/schedule', api(schedule), methods=['POST']),
         R('/api/post/{id:int}', api(edit_post), methods=['PATCH']),
         R('/api/post/{id:int}/{action}', api(post_action), methods=['POST']),
@@ -895,11 +950,47 @@ def routes():
     ]
 
 
+class NoLiveConnection:
+    """0.18: something in the browser (an extension or an open page) asks PostKaro's port for a live connection (a
+    WebSocket) every 30 seconds. PostKaro has none: say no at once, and write who asked once a day (its origin and
+    path) instead of two warning lines every time."""
+
+    def __init__(self, app):
+        self.app, self.noted = app, None
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http':
+            h = dict(scope.get('headers') or [])
+            if h.get(b'upgrade', b'').lower() == b'websocket':
+                today = time.strftime('%Y-%m-%d')
+                if self.noted != today:
+                    self.noted = today
+                    who = h.get(b'origin', b'no origin').decode('latin-1')[:120]
+                    print(f"Something asks PostKaro for a live connection (origin: {who}, path: {scope.get('path')}). "
+                          f"PostKaro has none and says no. This line shows once a day.", flush=True)
+                await send({'type': 'http.response.start', 'status': 400,
+                            'headers': [(b'content-type', b'text/plain'), (b'connection', b'close')]})
+                await send({'type': 'http.response.body', 'body': b'PostKaro has no live connection.'})
+                return
+        await self.app(scope, receive, send)
+
+
 def make_app():
-    return Starlette(routes=routes(), lifespan=lifespan)
+    from starlette.middleware import Middleware
+    return Starlette(routes=routes(), lifespan=lifespan, middleware=[Middleware(NoLiveConnection)])
+
+
+class QuietUpgrades:
+    """0.18: drop uvicorn's two warning lines for each live-connection request (NoLiveConnection answers them)."""
+
+    def filter(self, record):
+        m = record.getMessage()
+        return not (m.startswith('Unsupported upgrade request') or m.startswith('No supported WebSocket library'))
 
 
 def serve():
+    import logging
     import uvicorn
+    logging.getLogger('uvicorn.error').addFilter(QuietUpgrades())
     info = paths.app_info()
     uvicorn.run(make_app(), host='127.0.0.1', port=int(info['port']), log_level='warning', log_config=None)

@@ -24,10 +24,11 @@ WAIT_BUSY = 120                              # seconds to wait for an upload in 
 KEEP_MARGIN = timedelta(minutes=2)           # "keep their times" needs every time at least this far ahead
 
 
-def ids_for(batch=None, held=False):
-    """The posts to hold (or, held=True, to resume): of one video, or every one. Soonest first."""
-    states = ('held',) if held else (*HOLDABLE, *BUSY)
-    sql = (f"SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.state IN ({','.join('?' * len(states))})"
+def ids_for(batch=None, held=False, state=None):
+    """The posts to hold (or, held=True, to resume; state='failed', 0.18: to retry): of one video, or every one.
+    Soonest first."""
+    states = (state,) if state else ('held',) if held else (*HOLDABLE, *BUSY)
+    sql = (f"SELECT p.id FROM posts p JOIN clips c ON c.id=p.clip_id WHERE c.removed=0 AND p.state IN ({','.join('?' * len(states))})"
            + (' AND c.batch_id=?' if batch else '') + " ORDER BY COALESCE(p.when_utc, '0'), p.id")
     return [r['id'] for r in db.rows(sql, (*states, *([int(batch)] if batch else [])))]
 
@@ -140,4 +141,59 @@ def resume(ids, mode, start=None, now=None):
         finally:
             lk.release()
     return {'resumed': done, 'failed': failed}
+
+
+def every_times(posts, every, start=None, now=None):
+    """0.18 Retry's "One every": the posts in their order, `every` minutes apart, the first at `start` (None: now)."""
+    now = now or db.now()
+    if not every or every < 1:
+        raise ValueError('Pick a gap of at least 1 minute.')
+    if start and start < now - timedelta(minutes=1):
+        raise ValueError('Pick a start time that has not passed (or leave it empty for now).')
+    gap = timedelta(minutes=every)
+    return {p['id']: (start + gap * k if start else (None if k == 0 else now + gap * k)) for k, p in enumerate(posts)}
+
+
+def retry(ids, mode, start=None, now=None, every=None):
+    """0.18: send failed posts again, all at once: keep their times (when none has passed), one every `every` minutes
+    (in their order, the first at `start`, None: now; failed posts can be weeks apart, so their old gaps mean
+    nothing), or back to drafts. Each is uploaded again from the start. A post whose clip file is gone is left
+    failed (it would only fail again). -> {'retried', 'failed'}. Raises ValueError for a choice that can't be done
+    (nothing changes then)."""
+    from pathlib import Path
+    now = now or db.now()
+    posts = [p for p in (db.post_full(i) for i in ids) if p and p['state'] == 'failed']
+    if not posts:
+        return {'retried': 0, 'failed': []}
+    if mode != 'drafts':
+        gone = [p for p in posts if not Path(p['clip']['file'] or '').is_file()]
+        failed = [{**_short(p), 'why': "Its video file is gone (deleted or moved)."} for p in gone]
+        posts = [p for p in posts if p not in gone]
+        if not posts:
+            return {'retried': 0, 'failed': failed}
+        if mode == 'every':
+            times = every_times(posts, every, start, now)
+        elif mode == 'keep':
+            times = new_times(posts, mode, start, now)
+        else:
+            raise ValueError('Unknown way to retry.')
+    else:
+        failed, times = [], {}
+    done = 0
+    for p in posts:
+        lk = worker.lock(p['id'])
+        with lk:
+            p = db.post_full(p['id'])
+            if p['state'] != 'failed':
+                continue
+            f = {'remote_id': None, 'remote': {}, 'prepared_at': None, 'error': None, 'attempts': 0, 'next_try': None}
+            if mode == 'drafts':
+                db.update_post(p['id'], state='draft', **f)
+                db.log(p['id'], 'retry: back to drafts')
+            else:
+                when = times[p['id']]
+                db.update_post(p['id'], state='scheduled', when_utc=db.iso(when) if when else None, **f)
+                db.log(p['id'], f"retry: scheduled for {db.iso(when) if when else 'now'}")
+            done += 1
+    return {'retried': done, 'failed': failed}
 

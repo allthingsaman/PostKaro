@@ -231,10 +231,17 @@ function timeDialog({title, body, value}) {
     <button type="submit" class="btn btn-primary">Schedule</button></div>`, form => form.when.value);
 }
 
+// 0.18: a post kept back by its account's limit (YouTube's daily uploads, Meta's guard): it waits, it hasn't failed
+const WAIT_TAG = 'Waiting: ';
+const isWaiting = p => (p.error || '').startsWith(WAIT_TAG);
+
 // a post's state as a badge
 function stateBadge(p) {
   const t = p.when ? whenText(p.when) : 'now';
   const time = p.when ? p.when.slice(11, 16) : '';
+  if (isWaiting(p) && ['scheduled', 'waiting'].includes(p.state)) {
+    return `<span class="badge warn" title="It goes by itself once the limit lifts">${icon('clock', 14)}Waiting for a limit</span>`;
+  }
   switch (p.state) {
     case 'draft': return '';
     case 'scheduled': return `<span class="badge info" title="${p.platform === 'instagram' && p.when ? 'Uploads up to a day before its time: ' : 'Goes out '}${esc(t)}">${icon('clock', 14)}Scheduled</span>`;
@@ -244,7 +251,7 @@ function stateBadge(p) {
       ? `<span class="badge info" title="PostKaro publishes it at its time. Keep this computer on.">${icon('clock', 14)}Ready, publishes ${esc(time || 'now')}</span>`
       : `<span class="badge info" title="${NAMES[p.platform]} makes it live by itself">${icon('check', 14)}Uploaded, live ${esc(time ? 'at ' + time : 'soon')}</span>`;
     case 'publishing': return `<span class="badge info">${icon('loader-circle', 14, 'spin')}Publishing</span>`;
-    case 'live': return `<span class="badge ok">Live</span>`;
+    case 'live': return `<span class="badge ok">${icon('circle-check', 14)}Live</span>`;
     case 'failed': return `<span class="badge bad">${icon('circle-x', 14)}Failed</span>`;
     case 'missed': return `<span class="badge warn" title="This computer was off at its time">${icon('triangle-alert', 14)}Missed</span>`;
     case 'cancelled': return `<span class="badge">Cancelled</span>`;
@@ -304,41 +311,73 @@ async function holdPosts(target, posts, btn, redraw) {
   } catch (e) { toast(e.message, 'bad'); }
   redraw();
 }
-async function resumePosts(target, held, btn, redraw) {
+function failedBanner(failed) {                       // 0.18: a video's failed posts, sent again in one go
+  const n = failed.length;
+  return `<div class="notice failed-banner" role="status">${icon('circle-x')}<span><b>${n} post${n === 1 ? '' : 's'} failed</b>
+    from this video. The reason is under each one.</span>
+    <button type="button" class="btn" id="retry-failed">${icon('rotate-ccw', 15)}Retry ${n === 1 ? 'it' : 'them'}…</button></div>`;
+}
+const resumePosts = (target, posts, btn, redraw) => sendOn('resume', target, posts, btn, redraw);
+const retryPosts = (target, posts, btn, redraw) => sendOn('retry', target, posts, btn, redraw);
+async function sendOn(kind, target, held, btn, redraw) {
+  // Resume (0.15, held posts) and Retry (0.18, failed posts): keep their times; move them (Resume) or one every N
+  // (Retry: failed posts can be weeks apart, so their old gaps mean nothing); or back to drafts
+  const retry = kind === 'retry', verb = retry ? 'Retry' : 'Resume';
   const n = held.length, s = n === 1 ? '' : 's';
   const times = held.map(p => p.when).filter(Boolean).sort(), first = times[0], last = times[times.length - 1];
   const late = held.filter(p => p.when && minutesBetween(S.now, p.when) < 2).length;
   const span = (a, b) => !a ? 'right away' : a === b ? `at <b>${esc(whenText(a))}</b>` : `from <b>${esc(whenText(a))}</b> to <b>${esc(whenText(b))}</b>`;
   const soon = new Date(Math.ceil((Date.parse(S.now + ':00Z') / 60000 + 10) / 15) * 15 * 60000).toISOString().slice(0, 16);
-  const pending = dialog(`<div class="modal-body resume-pick"><h2 id="modal-title">Resume ${n} post${s}?</h2>
+  const why = retry ? (() => {                          // what failed, per platform, before choosing
+    const rows = PLATS.map(p => [p, held.filter(x => x.platform === p).length]).filter(([, k]) => k);
+    return `<ul class="hold-plats">${rows.map(([p, k]) => `<li>${pf(p)}<span>${k} post${k === 1 ? '' : 's'}</span></li>`).join('')}</ul>
+      <p class="muted">Each one is uploaded again from the start. One whose clip file is gone stays failed.</p>`;
+  })() : '';
+  const pending = dialog(`<div class="modal-body resume-pick"><h2 id="modal-title">${verb} ${n} ${retry ? 'failed ' : ''}post${s}?</h2>
+      ${why}
       <fieldset class="choices"><legend class="sr-only">How to send them on</legend>
         <label class="choice ${late ? 'off' : ''}"><input type="radio" name="mode" value="keep" ${late ? 'disabled' : 'checked'}>
           <span><b>Keep their times</b><small>${late ? `${late} of their times ${late === 1 ? 'has' : 'have'} passed.`
             : `${n === 1 ? 'It goes' : 'They go'} out ${span(first, last)}.`}</small></span></label>
-        <label class="choice"><input type="radio" name="mode" value="move" ${late ? 'checked' : ''}>
+        ${retry ? `<label class="choice"><input type="radio" name="mode" value="every" ${late ? 'checked' : ''}>
+          <span><b>One every</b><small>In their order, this far apart, the first at the time below: <span id="rs-span"></span>.</small>
+            <span class="rt-every"><input class="input num" type="number" name="n" min="1" max="999" step="1" value="30"
+              aria-label="How long between two posts"><select class="select" name="unit" aria-label="Minutes, hours or days">${
+              SPREAD_UNITS.map(([u, l]) => `<option value="${u}">${l}</option>`).join('')}</select></span>
+            <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>`
+        : `<label class="choice"><input type="radio" name="mode" value="move" ${late ? 'checked' : ''}>
           <span><b>Move them</b><small>The first goes at this time, the rest keep their gaps: <span id="rs-span"></span>.</small>
-            <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>
+            <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>`}
         <label class="choice"><input type="radio" name="mode" value="drafts">
-          <span><b>Back to drafts</b><small>Pick new times on the Post page (Spread, Plan for me). A video waiting on YouTube is removed.</small></span></label>
+          <span><b>Back to drafts</b><small>Pick new times on the Post page (under When).${retry ? '' : ' A video waiting on YouTube is removed.'}</small></span></label>
       </fieldset></div>
     <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
-      <button type="submit" class="btn btn-primary">${icon('play', 16)}Resume</button></div>`,
-    form => ({mode: form.mode.value, start: form.start.value}));
-  const startEl = $('#modal [name="start"]');
-  const preview = () => {                             // where "Move them" puts the first and the last
+      <button type="submit" class="btn btn-primary">${icon(retry ? 'rotate-ccw' : 'play', 16)}${verb}</button></div>`,
+    form => ({mode: form.mode.value, start: form.start.value,
+              every: retry ? Number(form.n.value) * Number(form.unit.value) : null}));
+  const startEl = $('#modal [name="start"]'), mid = retry ? 'every' : 'move';
+  const preview = () => {                             // where the first and the last go
     const st = startEl.value || S.now;
-    $('#rs-span').innerHTML = first ? span(st, addMin(last, minutesBetween(first, st))) : span(st, st);
+    if (retry) {                                      // 0.18: one every N, in their order
+      const gap = Number($('#modal [name="n"]').value) * Number($('#modal [name="unit"]').value);
+      $('#rs-span').innerHTML = gap > 0 ? span(st, addMin(st, gap * (n - 1))) : 'type how long between two posts';
+    } else {
+      $('#rs-span').innerHTML = first ? span(st, addMin(last, minutesBetween(first, st))) : span(st, st);
+    }
   };
-  startEl.addEventListener('input', () => { $('#modal [value="move"]').checked = true; preview(); });
+  $$('#modal [name="start"], #modal [name="n"], #modal [name="unit"]').forEach(el =>
+    el.addEventListener('input', () => { $(`#modal [value="${mid}"]`).checked = true; preview(); }));
   preview();
   const pick = await pending;
   if (!pick) return;
   try {
-    const r = await busy(btn, () => api('/resume', 'POST', {...target, mode: pick.mode, start: pick.mode === 'move' ? pick.start : null}));
+    const r = await busy(btn, () => api(retry ? '/retry' : '/resume', 'POST', {...target, mode: pick.mode,
+      start: pick.mode === mid ? pick.start : null, every: pick.mode === 'every' ? pick.every : null}));
     await loadState();
-    const msg = pick.mode === 'drafts' ? `${r.resumed} back in drafts.` : `${r.resumed} post${r.resumed === 1 ? '' : 's'} back in the Queue.`;
+    const done = retry ? r.retried : r.resumed;
+    const msg = pick.mode === 'drafts' ? `${done} back in drafts.` : `${done} post${done === 1 ? '' : 's'} back in the Queue.`;
     if (r.failed.length) {
-      toast(`${msg} ${r.failed.length} could not be resumed and stay on hold: ` +
+      toast(`${msg} ${r.failed.length} could not be ${retry ? 'sent again and stay failed' : 'resumed and stay on hold'}: ` +
         r.failed.map(f => `#${f.clip} ${NAMES[f.platform]}: ${f.why}`).join(' | '), 'bad', 30000);
     } else toast(msg, 'ok');
   } catch (e) { toast(e.message, 'bad'); }
@@ -371,7 +410,7 @@ async function loadState() {
   $('#marks').innerHTML = PLATS.map(p => {
     const a = acc(p);
     const st = a ? a.status : 'off';
-    const tip = a ? `${NAMES[p]}: ${a.name}${a.problem ? ' · ' + a.problem : ''}` : `${NAMES[p]}: not connected`;
+    const tip = a ? `${NAMES[p]}: ${a.name}${a.problem ? ' (' + a.problem + ')' : ''}` : `${NAMES[p]}: not connected`;
     return `<span class="mark ${st} ${p}" title="${esc(tip)}">${icon(p, 15)}</span>`;
   }).join('');
   const n = ['scheduled', 'uploading', 'processing', 'waiting', 'publishing', 'missed', 'held'].reduce((t, k) => t + (S.counts[k] || 0), 0);
@@ -403,7 +442,14 @@ async function route() {
     });
     showTab();
     try { await fn(...m.slice(1)); } catch (e) {
-      $('#main').innerHTML = `<div class="notice warn">${icon('circle-alert')}<span>${esc(e.message)}</span></div>`;
+      // 0.18: not a dead end: the way back, and a second try
+      const back = {post: ['#/', 'All videos'], queue: ['#/queue', 'Queue'], posted: ['#/posted', 'Posted'],
+                    accounts: ['#/accounts', 'Accounts'], studio: ['#/studio', 'Studio']}[nav];
+      const sub = h !== back[0] && !(nav === 'post' && h === '#/');
+      $('#main').innerHTML = `${sub ? `<a class="back" href="${back[0]}">${icon('arrow-left', 14)}${back[1]}</a>` : ''}
+        <div class="notice warn">${icon('circle-alert')}<span>${esc(e.message)}</span></div>
+        <p class="route-again"><button type="button" class="btn" id="route-again">${icon('refresh-cw', 15)}Try again</button></p>`;
+      $('#route-again').onclick = route;
     }
     return;
   }
@@ -419,7 +465,8 @@ async function home() {
   pagerDraw.videos = {draw: home, top: '.vboard'};
   const none = PLATS.every(p => !acc(p));
   // one figure per column; a zero stays on the board, quieter
-  const fig = (k, n, label, cls = '') => `<span class="fig f${k} ${n ? cls : 'zero'}"><b class="num">${n || 0}</b><small>${label}</small></span>`;
+  const fig = (k, n, label, cls = '') => `<span class="fig f${k} ${n ? cls : 'zero'}"><b class="num">${n
+    ? n : '<span aria-hidden="true">–</span><span class="sr-only">0</span>'}</b><small>${label}</small></span>`;
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Post</h1>
       <p class="lead">Add a video from ClipKaro, check each platform's title and caption, then schedule it.</p></div></div>
@@ -609,6 +656,7 @@ async function batchPage(id) {
   const live = b.clips.filter(c => !c.removed), removed = b.clips.filter(c => c.removed);
   const posts = live.flatMap(c => Object.values(c.posts).map(p => ({...p, no: c.no})));
   const holdable = posts.filter(p => HOLDABLE.includes(p.state)), held = posts.filter(p => p.state === 'held');
+  const failed = posts.filter(p => p.state === 'failed');
   clearInterval(timer);                                  // a redraw keeps one refresh timer, not one more each time
   $('#main').innerHTML = `
     <div class="sticky-head">
@@ -619,10 +667,12 @@ async function batchPage(id) {
           ${b.source_url ? `<a class="link" href="${esc(b.source_url)}" target="_blank" rel="noopener">Full video</a>` : ''}</div></div>
         <div class="actions">
           ${holdable.length ? `<button class="btn" id="hold" title="Stop this video's scheduled posts from going out until you resume them, also on YouTube and Facebook, which otherwise post by themselves">${icon('pause', 16)}Hold ${holdable.length}</button>` : ''}
-          <button class="btn btn-primary" id="sched">${icon('send', 16)}<span id="sched-label">Schedule</span></button>
+          <button class="btn btn-primary" id="sched" aria-describedby="sched-why">${icon('send', 16)}<span id="sched-label">Schedule</span></button>
+          <p class="sched-why" id="sched-why" hidden></p>
         </div></div>
     </div>
     ${held.length ? heldBanner(held) : ''}
+    ${failed.length ? failedBanner(failed) : ''}
     ${batchBar(live, b.auto, b.last_post)}
     ${b.own ? '' : `<div class="notice warn batch-notice">${icon('triangle-alert')}<span>This video is from
       <b>${esc(b.channel)}</b>, not one of your channels. Clips of other people's videos can get copyright claims or
@@ -640,6 +690,7 @@ async function batchPage(id) {
   wireBatch(id, b, live);
   $('#hold')?.addEventListener('click', e => holdPosts({batch: Number(id)}, holdable, e.currentTarget, () => batchPage(id)));
   $('#resume')?.addEventListener('click', e => resumePosts({batch: Number(id)}, held, e.currentTarget, () => batchPage(id)));
+  $('#retry-failed')?.addEventListener('click', e => retryPosts({batch: Number(id)}, failed, e.currentTarget, () => batchPage(id)));
   $$('[data-batch-plat][data-mixed="1"]').forEach(i => { i.indeterminate = true; });
   $$('[data-batch-plat]').forEach(inp => inp.onchange = async () => {
     try {
@@ -756,9 +807,12 @@ function postHTML(p) {
     <div class="plat-main">
       ${fields}
       <div class="plat-foot">
-        <div class="when"><label class="sr-only" for="w${p.id}">When to post on ${NAMES[p.platform]}</label>
+        <div class="when">${locked ? `<span class="went-live">${icon('circle-check', 14)}${(p.posted || p.when)
+            ? `Went live <b>${esc(whenText(p.posted || p.when))}</b>` : 'Live'}</span>
+          <input type="hidden" data-f="when" value="${esc(p.when)}">`         /* 0.18: no empty date box on a live post */
+          : `<label class="sr-only" for="w${p.id}">When to post on ${NAMES[p.platform]}</label>
           <input id="w${p.id}" class="input num" type="datetime-local" data-f="when" value="${esc(p.when)}" ${ro}>
-          <span class="hint${whenHint(p.state, p.when).late ? ' late' : ''}">${esc(whenHint(p.state, p.when).text)}</span></div>
+          <span class="hint${whenHint(p.state, p.when).late ? ' late' : ''}">${esc(whenHint(p.state, p.when).text)}</span>`}</div>
         <div class="plat-actions">${actionButtons(p)}</div>
       </div>
       <ul class="msgs">${msgsHTML(p)}</ul>
@@ -768,7 +822,9 @@ function postHTML(p) {
 function msgsHTML(p) {
   return p.errors.map(e => `<li class="err">${icon('circle-alert', 14)}<span>${esc(e)}</span></li>`).join('') +
     p.warnings.map(w => `<li class="warn">${icon('triangle-alert', 14)}<span>${esc(w)}</span></li>`).join('') +
-    (p.error && p.state !== 'live' ? `<li class="err">${icon('circle-x', 14)}<span>${esc(p.error)}</span></li>` : '') +
+    (p.error && p.state !== 'live' ? (isWaiting(p)
+      ? `<li class="wait">${icon('clock', 14)}<span>${esc(p.error.slice(WAIT_TAG.length))}</span></li>`
+      : `<li class="err">${icon('circle-x', 14)}<span>${esc(p.error)}</span></li>`) : '') +
     (p.note ? `<li class="warn">${icon('info', 14)}<span>${esc(p.note)}</span></li>` : '');
 }
 
@@ -940,6 +996,13 @@ function updateSchedLabel() {
   if (!b) return;
   $('#sched-label').textContent = n ? `Schedule ${n} post${n === 1 ? '' : 's'}` : 'Schedule';
   b.disabled = !n;
+  const why = $('#sched-why');                            // 0.18: a greyed-out Schedule says why
+  if (why) {
+    why.hidden = !!n;
+    why.textContent = n ? '' : !$$('#clips > .clip').length ? 'No clips left to schedule.'
+      : $$('.plat[data-state="draft"]').length ? 'Every platform is switched off. Switch one on to schedule.'
+      : 'Nothing left to schedule: every post is already scheduled, posted, failed or cancelled.';
+  }
 }
 
 // 0.13.1: what Schedule is about to do, read from the page as it is: when (first, last, the gap, how soon), where
@@ -1174,7 +1237,7 @@ async function queuePage() {
   const order = [...held, ...list.filter(p => p.state !== 'missed' && p.state !== 'held'), ...missed];
   const groups = [];
   for (const p of pageItems('queue', 'queue', order)) {
-    const d = p.state === 'held' ? 'held' : p.state === 'missed' ? 'missed' : p.when ? dayLabel(p.when) : 'Now';
+    const d = p.state === 'held' ? 'held' : p.state === 'missed' ? 'missed' : p.when ? dayLabel(p.when) : 'As soon as possible';
     if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
     groups[groups.length - 1].items.push(p);
   }
@@ -1281,11 +1344,12 @@ function qRow(p, timeText) {
   if (preview.length > 72) preview = preview.slice(0, 70).trimEnd() + '…';   // one short line under the title
   return `<div class="q-row ${esc(p.state)}" data-post="${p.id}">
     <span class="time">${esc(timeText)}</span>
-    ${thumb(p.thumb || `/media/thumb/${p.clip_id}`)}
+    ${p.thumb ? thumb(p.thumb) : '<span class="thumb"></span>'}
     <div class="info"><a href="#/post/${p.batch}">#${p.no} ${esc(p.clip_title)}</a>
       <div class="sub">${esc(preview)}</div>
       ${p.numbers ? numbersLine(p.numbers) : ''}
-      ${p.error && p.state !== 'live' ? `<div class="why">${esc(p.error)}</div>` : ''}</div>
+      ${p.error && p.state !== 'live' ? (isWaiting(p) ? `<div class="why wait">${esc(p.error.slice(WAIT_TAG.length))}</div>`
+        : `<div class="why">${esc(p.error)}</div>`) : ''}</div>
     <span class="pfcell">${pf(p.platform)}${accountsOf(p.platform).length > 1 && postAcc(p)
       ? `<small class="pf-to">to ${esc(postAcc(p).name)}</small>` : ''}</span>
     <span class="status">${stateBadge(p)}</span>
@@ -1301,7 +1365,8 @@ function numbersLine(n) {                               // how a live post did (
   if (n.shares_per_1k != null) parts.push(`${n.shares_per_1k} shares / 1k`);
   else if (n.likes != null) parts.push(`${k(n.likes)} likes`);
   if (n.comments) parts.push(`${k(n.comments)} comments`);
-  return parts.length ? `<div class="numbers num">${parts.join(' · ')}<span class="faint"> · day ${Math.round(n.age_days)}</span></div>` : '';
+  // 0.18: thin dividers between the numbers, like the video's meta line (no middle dots)
+  return parts.length ? `<div class="numbers num">${parts.map(x => `<span>${x}</span>`).join('')}<span class="faint">day ${Math.round(n.age_days)}</span></div>` : '';
 }
 
 // one click handler for the Queue and Posted lists (the page itself is redrawn, the handler stays)
@@ -1313,11 +1378,27 @@ $('#main').addEventListener('click', async e => {
 
 // ---------------------------------------------------------------- Posted
 
+// numbers PostKaro can't read yet, in one short notice (0.18): one line per step, Instagram and Facebook together
+function numbersNote(gaps) {
+  const steps = {};
+  gaps.filter(g => g.fix !== 'later').forEach(g => (steps[g.fix === 'enable' ? 'enable' : 'reconnect'] ||= []).push(g));
+  if (!Object.keys(steps).length) return '';
+  const names = gs => [...new Set(gs.map(g => NAMES[g.platform]))].join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return `<div class="notice numbers-note">${icon('info')}<div>Some numbers can't be read yet, so those posts show only likes
+    and comments. One step each:<ul>${steps.enable ? `<li><b>YouTube</b>: turn on the <a class="link" href="${esc(steps.enable[0].link)}"
+      target="_blank" rel="noopener">YouTube Analytics API</a> (one click: Enable), then <b>Reconnect</b> YouTube in
+      <a class="link" href="#/accounts">Accounts</a>.</li>` : ''}${steps.reconnect ? `<li><b>${names(steps.reconnect)}</b>:
+      <b>Reconnect</b> in <a class="link" href="#/accounts">Accounts</a> and allow everything (read only).</li>` : ''}</ul></div></div>`;
+}
+
 let postedFilter = 'all';
+let postedSort =(() => { try { return localStorage.getItem('pk-posted-sort') === 'views' ? 'views' : 'new'; } catch { return 'new'; } })();
 async function postedPage() {
-  // one page at a time from the server (0.16): its numbers are read only for the posts shown
+  // one page at a time from the server (0.16): its numbers are read only for the posts shown. 0.18: or most views
+  // first (sorted on the server, over every post), and the failed ones sent again in one go
   const size = pageSize('posted'), page = pageAt.posted || 1;
-  const [r, gaps] = await Promise.all([api(`/posted?show=${postedFilter}&limit=${size}&offset=${(page - 1) * size}`),
+  const [r, gaps] = await Promise.all([api(`/posted?show=${postedFilter}&limit=${size}&offset=${(page - 1) * size}` +
+                                           (postedSort === 'views' ? '&sort=views' : '')),
                                        api('/numbers/gaps').catch(() => [])]);
   const {posts: shown, counts, total} = r;                // counts cover every post, not only the page shown
   if (pageNow('posted', 'posted', total).page !== page) return postedPage();   // fewer pages now: the last one
@@ -1326,20 +1407,35 @@ async function postedPage() {
   const seg = [['all', 'All', all], ['live', 'Live', counts.live], ['failed', 'Failed', counts.failed],
                ['cancelled', 'Cancelled', counts.cancelled]];
   $('#main').innerHTML = `
-    <div class="page-head"><div><h1>Posted</h1><p class="lead">Everything PostKaro sent, newest first.</p></div>
+    <div class="page-head"><div><h1>Posted</h1><p class="lead">Everything PostKaro sent, ${postedSort === 'views' ? 'most views first' : 'newest first'}.</p></div>
       ${all ? `<div class="seg" role="group" aria-label="Show">${seg.map(([k, label, c]) =>
         `<button type="button" data-filter="${k}" aria-pressed="${postedFilter === k}">${label} <span class="faint num">${fmtCount(c)}</span></button>`).join('')}</div>` : ''}</div>
-    ${gaps.filter(g => g.fix !== 'later').map(g => `<div class="notice">${icon('info')}<span><b>${NAMES[g.platform]}</b>: no ${esc(g.what)} yet.
-      ${g.fix === 'enable' ? `Turn on the <a class="link" href="${esc(g.link)}" target="_blank" rel="noopener">YouTube Analytics API</a> in your Google project
-        (one click: Enable), then press <b>Reconnect</b> on YouTube in <a class="link" href="#/accounts">Accounts</a> once.`
-      : `Press <b>Reconnect</b> on ${NAMES[g.platform]} in <a class="link" href="#/accounts">Accounts</a> and allow everything: PostKaro asks to read your posts' numbers (read only).`}
-      Until then it shows likes and comments.</span></div>`).join('')}
+    ${all ? `<div class="posted-tools"><label class="posted-sort"><span>Sort</span>
+        <select class="select select-sm" id="posted-sort">
+          <option value="new" ${postedSort === 'new' ? 'selected' : ''}>Newest first</option>
+          <option value="views" ${postedSort === 'views' ? 'selected' : ''}>Most views first</option></select></label>
+      ${counts.failed ? `<button type="button" class="btn" id="retry-all">${icon('rotate-ccw', 15)}Retry ${fmtCount(counts.failed)} failed…</button>` : ''}</div>` : ''}
+    ${numbersNote(gaps)}
     ${shown.length ? `<div class="list posted">${QHEAD}${shown.map(p => qRow(p, whenText(p.posted || p.updated))).join('')}</div>
       ${pagerHTML('posted', 'posted', total, 'Posts')}`
       : `<div class="empty">
           <h2>${all ? 'Nothing here' : 'Nothing posted yet'}</h2>
           <p>${all ? 'No posts match this filter.' : 'Live posts and their links show up here, with anything that failed.'}</p></div>`}`;
   $$('[data-filter]').forEach(b => b.onclick = () => { postedFilter = b.dataset.filter; pageAt.posted = 1; postedPage(); });
+  const sortEl = $('#posted-sort');
+  if (sortEl) sortEl.onchange = () => {
+    postedSort = sortEl.value;
+    try { localStorage.setItem('pk-posted-sort', postedSort); } catch { /* kept until closed */ }
+    pageAt.posted = 1;
+    postedPage();
+  };
+  $('#retry-all')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    try {                                               // every failed post, not only this page: their times
+      const all = await busy(btn, () => api('/posted?show=failed&limit=5000'));
+      retryPosts({all: true}, all.posts, btn, postedPage);
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 // ---------------------------------------------------------------- Accounts
@@ -1350,7 +1446,7 @@ const CATEGORIES = [['24', 'Entertainment'], ['22', 'People & Blogs'], ['27', 'E
 function accStatus(a) {
   if (a.status === 'broken') return '<span class="badge bad"><span class="dot"></span>Login failed</span>';
   if (a.status === 'warn') return '<span class="badge warn"><span class="dot"></span>Reconnect soon</span>';
-  return '<span class="badge ok"><span class="dot"></span>Connected</span>';
+  return `<span class="badge ok">${icon('circle-check', 14)}Connected</span>`;
 }
 function accRow(a, login) {
   const id = `${a.platform}|${a.account_id}`;
@@ -1891,7 +1987,10 @@ function studioFollow(jid) {
         const k = done.indexOf(s), cur = j.state === 'running' && k === done.length - 1;
         return `<li class="${k >= 0 ? (cur ? 'now' : 'ok') : ''}">${k >= 0 && !cur ? icon('check', 14) : ''}${{saved: 'Changes saved', cut: 'Cut', edit: 'Edit (captions, sounds)', check: 'Quality check', 'landscape copy': 'Landscape copy'}[s]}</li>`;
       }).join('')}</ol>
-      ${j.state === 'failed' ? `<pre class="studio-log">${esc(j.lines.join('\n'))}</pre>` : ''}</div>`;
+      ${j.state === 'failed' ? `<p class="studio-failed">ClipKaro stopped before clip #${ST.info.no} was made again. Try
+        <b>Make the clip again</b> once more, or change what you picked; if it stops again, open a ClipKaro chat with the message below.</p>
+        <details class="disclose"><summary>${icon('chevron-right', 14)}ClipKaro's own message</summary>
+        <pre class="studio-log">${esc(j.lines.join('\n'))}</pre></details>` : ''}</div>`;
     if (j.state !== 'running') {
       clearInterval(timer);
       if (j.state === 'done') {

@@ -9,11 +9,13 @@ from datetime import timedelta
 class PlatformError(Exception):
     """retry=True: try again later (network, platform busy). login=True: the login is broken, the user must
     reconnect. Otherwise the post fails with this message (written for the user, in plain words).
-    patient=True: a fault on the platform's side that can last a while: retry more times, further apart."""
+    patient=True: a fault on the platform's side that can last a while: retry more times, further apart.
+    wait=timedelta (0.18): a limit on the whole account (YouTube's daily uploads, Meta's guard against posting too
+    often): the post doesn't fail, it and the account's other posts wait this long, then try again."""
 
-    def __init__(self, message, retry=False, login=False, patient=False):
+    def __init__(self, message, retry=False, login=False, patient=False, wait=None):
         super().__init__(message)
-        self.retry, self.login, self.patient = retry, login, patient
+        self.retry, self.login, self.patient, self.wait = retry, login, patient, wait
 
 
 def network_reason(e):

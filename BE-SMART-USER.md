@@ -56,10 +56,28 @@ PostKaro retries by itself, but if you pick Instagram times, mornings go through
 
 | Platform | Limit | Smart move |
 |---|---|---|
-| YouTube | **100 uploads a day** per Google app, and PostKaro uploads every YouTube post the moment you press Schedule | Scheduling more than 100 YouTube clips at once goes over it, however far apart their times are: schedule big batches in parts, a day apart. |
-| Instagram | **About 100 posts a day**, at most 5 hashtags, Reels up to 15 minutes / 300 MB | Over 100 clips? Spread them over 2 days or more (PostKaro warns, and counts what's already scheduled on that account). A long video goes as a **teaser**, not whole. |
-| Facebook | **30 Reels a day**, Reels 3-90 seconds | Longer clips go only as a normal Page video (EditKaro's long videos do this by themselves); long ClipKaro clips start with Facebook unticked. |
+| YouTube | Each **channel** has a daily upload limit (YouTube doesn't say the number), and your **Google app** can upload **100 a day** for all channels together. PostKaro uploads every YouTube post the moment you press Schedule | Get the higher channel limit once (the steps are below). Schedule big batches in parts, a day apart. |
+| Instagram | **100 posts in 24 hours**, at most 5 hashtags, Reels up to 15 minutes / 300 MB | Over 100 clips? Spread them over 2 days or more (PostKaro warns, and counts what's already scheduled on that account). A long video goes as a **teaser**, not whole. |
+| Facebook | **30 Reels in 24 hours** per Page, Reels 3-90 seconds | Longer clips go only as a normal Page video (EditKaro's long videos do this by themselves); long ClipKaro clips start with Facebook unticked. |
+| Instagram and Facebook | Meta's guard against spam: "We limit how often you can post" for a few hours when an account posts a lot at once | Use **One every** with a gap of 30 minutes or more instead of many posts at the same minute. |
 | YouTube Shorts | Up to 3 minutes | A longer clip becomes a normal video (PostKaro tells you). |
+
+**If a limit is hit anyway (0.18),** nothing fails: that account's posts show **Waiting for a limit** and PostKaro
+tries again by itself (the line under each post says when). You get one notification. You don't need to do anything.
+
+**Get YouTube's higher daily upload limit (once per channel):**
+1. Open **YouTube Studio** on a computer, signed in to the channel.
+2. Bottom left: **Settings** → **Channel** → **Feature eligibility**.
+3. **Intermediate features** → **Verify phone number**: type your number, get the code by SMS, type it in. This
+   alone doesn't raise the upload limit, but YouTube asks for it first.
+4. **Advanced features**: if it already says *Enabled*, you are done. If not, press **Access features** and pick
+   **Video verification** (a short video selfie with your phone's camera) or **ID verification** (a photo of a
+   government ID). YouTube checks it, which can take a day or more. YouTube can also turn them on by itself once
+   the channel has a clean history for a while.
+5. Do it for each channel you post to.
+
+Even with advanced features there is a limit, only higher. Meta has no such step: "Meta Verified" (now part of
+Meta One, paid) and Business Verification don't lift posting limits. With Meta, post more slowly instead.
 
 ---
 
@@ -112,8 +130,8 @@ ClipKaro). Give PostKaro the extra permissions the Posted page asks for once: mo
 
 ## 7. Don't
 
-- **Don't move or delete a clip's file before its posts are live**: PostKaro uploads from that file ("Video file not
-  found"). Clean up in ClipKaro or EditKaro after posting.
+- **Don't move or delete a clip's file before its posts are live**: PostKaro uploads from that file ("The clip's
+  video file is gone"). Clean up in ClipKaro or EditKaro after posting.
 - **Don't press Schedule twice**: once is enough; the Queue shows what's waiting.
 - **Don't cancel and schedule again just to pause posts**: press **Hold**, then **Resume…** (0.15). It keeps every
   post's text and account, and the order of the clips.

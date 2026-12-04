@@ -20,6 +20,7 @@ SCOPES = ['https://www.googleapis.com/auth/youtube',
 os.environ.setdefault('OAUTHLIB_RELAX_TOKEN_SCOPE', '1')   # Google may list the granted scope differently
 TOKEN_URI = 'https://oauth2.googleapis.com/token'
 CHUNK = 8 * 1024 * 1024
+READ_BACK_TRIES, READ_BACK_GAP = 4, 2.0     # Hold: read a video's status back up to 4 times, 2 s apart
 
 
 def _client_config():
@@ -115,10 +116,23 @@ def _short(e):
     return str(e).split('\n')[0][:200]
 
 
+# the channel's daily upload limit (YouTube: "per 24-hour period", no number given; it covers API uploads). One try
+# every 3 hours: a refused upload still costs 1 of the project's 100 uploads a day
+UPLOAD_LIMIT_WAIT = timedelta(hours=3)
+LIMIT_MSG = ("Your channel reached YouTube's daily upload limit. Channels with advanced features get a higher limit "
+             "(YouTube Studio, Settings, Channel, Feature eligibility).")
+QUOTA_MSG = ("This Google project used up today's YouTube allowance (100 uploads a day for all your channels "
+             "together). It starts again at midnight US Pacific time.")
+
+
+def _to_pacific_midnight(now=None):
+    """How long until 00:05 US Pacific time, when a Google project's daily allowance starts again."""
+    from zoneinfo import ZoneInfo
+    pt = (now or db.now()).astimezone(ZoneInfo('America/Los_Angeles'))
+    return (pt + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0) - pt
+
+
 REASONS = {
-    'quotaExceeded': ('This Google project used up today\'s YouTube allowance (100 uploads a day). It resets at '
-                      'midnight US Pacific time.', False),
-    'uploadLimitExceeded': ('Your channel reached YouTube\'s daily upload limit. Try again tomorrow.', False),
     'insufficientPermissions': ('The login lacks YouTube permission.', None),
     'youtubeSignupRequired': ('This Google account has no YouTube channel.', None),
     'invalidPublishAt': ('YouTube refused the posting time.', False),
@@ -141,6 +155,10 @@ def _err(e):
             reason = json.loads(e.content)['error']['errors'][0]['reason']
         except Exception:
             pass
+        if reason == 'uploadLimitExceeded':                # 0.18: wait for it, don't fail
+            return PlatformError(LIMIT_MSG, wait=UPLOAD_LIMIT_WAIT)
+        if reason == 'quotaExceeded':
+            return PlatformError(QUOTA_MSG, wait=_to_pacific_midnight())
         if reason in REASONS:
             msg, retry = REASONS[reason]
             return PlatformError(msg, retry=bool(retry), login=retry is None)
@@ -330,12 +348,18 @@ class YouTube(Platform):
                 raise _err(e)
             return items[0]['status'] if items else None
 
+        def note(text):                                 # 0.18: why, in the post's history
+            if post.get('id'):
+                db.log(post['id'], text)
+
         st = status()
         if st is None:
-            return False                                # gone from YouTube: a resume uploads it again
+            note('hold: YouTube no longer has the video; a resume uploads it again')
+            return False
         if st.get('privacyStatus') != 'private':
             raise PlatformError('It is already public on YouTube, so it can no longer be held.')
         if not st.get('publishAt'):
+            note('hold: kept on YouTube, private (it had no publish time)')
             return True                                 # private with no time: it goes nowhere by itself
         body = {k: st[k] for k in ('embeddable', 'license', 'publicStatsViewable') if k in st}  # else reset
         body['privacyStatus'] = 'private'
@@ -343,15 +367,26 @@ class YouTube(Platform):
             yt.videos().update(part='status', body={'id': vid, 'status': body}).execute()
         except Exception as e:
             err = _err(e)
-            if err.retry or err.login:
+            if err.retry or err.login or err.wait:
                 raise err
+            note(f'hold: YouTube refused to take the publish time off ({err}); deleted, a resume uploads it again')
             self.cancel(post, account)
             return False
-        st = status()
-        if st and (st.get('publishAt') or st.get('privacyStatus') != 'private'):
+        for _ in range(READ_BACK_TRIES):                # 0.18: right after a change YouTube can still show the old time
+            st = status()
+            if not st or (st.get('privacyStatus') == 'private' and not st.get('publishAt')):
+                break
+            time.sleep(READ_BACK_GAP)
+        if st is None:
+            note('hold: the video was gone from YouTube after the change; a resume uploads it again')
+            return False
+        if st.get('publishAt') or st.get('privacyStatus') != 'private':
+            note(f"hold: YouTube still showed the publish time ({st.get('publishAt')}, "
+                        f"{st.get('privacyStatus')}) after the change; deleted, a resume uploads it again")
             self.cancel(post, account)                  # YouTube kept the time: delete it, upload again later
             return False
-        return st is not None
+        note('hold: kept on YouTube, private, its publish time taken off')
+        return True
 
     def publish(self, post, account):
         raise PlatformError('YouTube publishes by itself.')

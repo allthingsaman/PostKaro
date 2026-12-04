@@ -1905,17 +1905,22 @@ class TestYouTubeHold(unittest.TestCase):
     """YouTube.hold against a stand-in for the YouTube API: the time is taken off and read back to be sure."""
 
     class API:
-        def __init__(self, status, keeps_time=False, gone=False):
+        def __init__(self, status, keeps_time=False, gone=False, lag=0):
             self.st, self.keeps_time, self.gone, self.sent = dict(status), keeps_time, gone, []
+            self.lag, self.old = lag, None            # lag: reads after the change that still show the old status
 
         def videos(self):
             return self
 
         def list(self, part, id):
+            if self.old is not None and self.lag > 0:
+                self.lag -= 1
+                return self._x({'items': [{'status': dict(self.old)}]})
             return self._x({'items': [] if self.gone else [{'status': dict(self.st)}]})
 
         def update(self, part, body):
             self.sent.append(body['status'])
+            self.old = dict(self.st)
             self.st['privacyStatus'] = body['status']['privacyStatus']
             if not self.keeps_time:
                 self.st.pop('publishAt', None)
@@ -1934,8 +1939,20 @@ class TestYouTubeHold(unittest.TestCase):
     def run_hold(self, api):
         from unittest import mock
         from postkaro.platforms import youtube
-        with mock.patch.object(youtube, '_build', return_value=api), mock.patch.object(youtube, '_creds'):
+        with mock.patch.object(youtube, '_build', return_value=api), mock.patch.object(youtube, '_creds'), \
+                mock.patch.object(youtube, 'READ_BACK_GAP', 0):
             return youtube.YouTube().hold({'remote_id': 'V1'}, {'account_id': 'UC1'})
+
+    def test_a_moment_of_old_status_is_waited_out(self):
+        """0.18: right after the change YouTube can still show the old time; reading again keeps the video instead of
+        deleting it. Only a time still there after every read means delete."""
+        api = self.API({'privacyStatus': 'private', 'publishAt': '2026-11-11T13:00:00Z'}, lag=2)
+        self.assertTrue(self.run_hold(api))
+        self.assertNotIn('delete', api.sent)
+        from postkaro.platforms import youtube
+        api = self.API({'privacyStatus': 'private', 'publishAt': '2026-11-11T13:00:00Z'}, lag=youtube.READ_BACK_TRIES)
+        self.assertFalse(self.run_hold(api))
+        self.assertEqual(api.sent[-1], 'delete')
 
     def test_time_taken_off_and_settings_kept(self):
         api = self.API({'privacyStatus': 'private', 'publishAt': '2026-11-11T13:00:00Z', 'embeddable': True,
@@ -2054,3 +2071,199 @@ class TestPages(Base):
     def test_the_queue_is_not_cut_at_300(self):
         self.many(110, 'scheduled')                                # 330 waiting posts
         self.assertEqual(len(self.c.get('/api/queue').json()), 330)
+
+
+@unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+class TestLimits(Base):
+    """0.18: an account's limit (YouTube's daily uploads, Meta's guard against posting too often) makes its posts
+    wait instead of fail; a clip file that is gone fails in plain words; "Retry failed" sends failed posts again."""
+    NOW = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+
+    def setUp(self):
+        super().setUp()
+        self.connect_all()
+        self.bid = kit.import_kit(clipkaro_project(self.tmp))
+        self.ids = {(r['platform'], r['no']): r['id'] for r in
+                    db.rows('SELECT p.id, p.platform, c.no FROM posts p JOIN clips c ON c.id=p.clip_id')}
+        from unittest import mock
+        self.sent = []
+        patcher = mock.patch.object(worker.notify, 'send', side_effect=lambda text, **k: self.sent.append(text))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def sched(self, plat, no, when):
+        db.update_post(self.ids[(plat, no)], state='scheduled', when_utc=db.iso(when) if when else None)
+        return self.ids[(plat, no)]
+
+    def tick(self, now):
+        for f in self.fakes.values():
+            f.now = now
+        worker.tick(now)
+
+    def limit(self):
+        return PlatformError("Your channel reached YouTube's daily upload limit.", wait=timedelta(hours=3))
+
+    def test_daily_limit_makes_the_account_wait(self):
+        """The first upload hits the limit: it and the channel's next post wait 3 hours without another try (each
+        refused upload costs quota), one notification; then both go up and the limit is forgotten."""
+        yt = self.fakes['youtube']
+        a, b = self.sched('youtube', 1, self.NOW + timedelta(hours=5)), self.sched('youtube', 2, self.NOW + timedelta(hours=6))
+        yt.fail_upload = [self.limit()]
+        self.tick(self.NOW)
+        self.assertEqual(len([c for c in yt.calls if c[0] == 'upload']), 1)
+        for pid in (a, b):
+            p = db.post(pid)
+            self.assertEqual(p['state'], 'scheduled')
+            self.assertTrue(p['error'].startswith(worker.WAIT_TAG), p['error'])
+            self.assertIn('tries again at', p['error'])
+            self.assertEqual(db.parse(p['next_try']), self.NOW + timedelta(hours=3))
+            self.assertEqual(p['attempts'], 0)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('daily upload limit', self.sent[0])
+        self.tick(self.NOW + timedelta(hours=1))                     # still waiting: no try at all
+        self.assertEqual(len([c for c in yt.calls if c[0] == 'upload']), 1)
+        self.tick(self.NOW + timedelta(hours=3, minutes=1))
+        self.assertEqual({db.post(a)['state'], db.post(b)['state']}, {'processing'})
+        self.assertIsNone(db.post(b)['error'])
+        acc = db.post_account(db.post(a))
+        self.assertFalse(any(k.startswith('limit_') for k in acc['extra']))
+        other = self.sched('facebook', 1, None)                        # another account never waited
+        self.tick(self.NOW + timedelta(hours=3, minutes=2))
+        self.assertEqual(db.post(other)['state'], 'processing')
+
+    def test_a_limit_hit_again_notifies_once(self):
+        yt = self.fakes['youtube']
+        self.sched('youtube', 1, self.NOW + timedelta(days=1))
+        yt.fail_upload = [self.limit(), self.limit()]
+        self.tick(self.NOW)
+        self.tick(self.NOW + timedelta(hours=3, minutes=1))           # tried again: still at the limit
+        self.assertEqual(len([c for c in yt.calls if c[0] == 'upload']), 2)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_kept_back_past_its_time_is_missed_with_the_reason(self):
+        self.fakes['youtube'].fail_upload = [self.limit()]
+        pid = self.sched('youtube', 1, self.NOW + timedelta(hours=1))
+        self.tick(self.NOW)
+        self.tick(self.NOW + timedelta(hours=3, minutes=1))           # its time passed while it waited
+        self.assertEqual(db.post(pid)['state'], 'missed')
+        log = ' '.join(r['text'] for r in db.rows('SELECT text FROM events WHERE post_id=?', (pid,)))
+        self.assertIn('a limit on the account kept it back', log)
+        self.assertIn('daily limit', self.sent[-1])
+        self.assertNotIn('laptop was off', self.sent[-1])
+
+    def test_instagram_waits_at_publish_too(self):
+        ig = self.fakes['instagram']
+        pid = self.sched('instagram', 1, self.NOW + timedelta(hours=1))
+        self.tick(self.NOW)
+        self.tick(self.NOW + timedelta(minutes=1))
+        self.assertEqual(db.post(pid)['state'], 'waiting')
+        ig.publish = lambda post, account: (_ for _ in ()).throw(
+            PlatformError('This Instagram account reached its limit of posts in 24 hours.', wait=timedelta(hours=2)))
+        self.tick(self.NOW + timedelta(hours=1, seconds=10))
+        p = db.post(pid)
+        self.assertEqual((p['state'], db.parse(p['next_try'])), ('waiting', self.NOW + timedelta(hours=3, seconds=10)))
+
+    def test_clip_file_gone_fails_plainly(self):
+        pid = self.sched('youtube', 1, None)
+        Path(db.post_full(pid)['clip']['file']).unlink()
+        self.tick(self.NOW)
+        p = db.post(pid)
+        self.assertEqual(p['state'], 'failed')
+        self.assertIn("video file is gone", p['error'])
+        self.assertNotIn('Unexpected', p['error'])
+        self.assertEqual(self.fakes['youtube'].calls, [])              # no upload tried, no retries
+
+    def test_platform_errors_that_are_limits(self):
+        from postkaro.platforms import meta, youtube
+        spam = meta._err({'code': 368, 'message': 'We limit how often you can post, comment or do other things'})
+        self.assertEqual((spam.wait, spam.retry), (meta.SPAM_LIMIT_WAIT, False))
+        self.assertEqual(meta._err({'code': 9, 'error_subcode': 2207042, 'message': 'x'}).wait, meta.IG_LIMIT_WAIT)
+        busy = meta._err({'code': 4, 'message': 'Application request limit reached'})
+        self.assertEqual((busy.wait, busy.retry), (None, True))       # an API call limit: the quick retries, as before
+        from googleapiclient.errors import HttpError
+        from types import SimpleNamespace
+
+        def http(reason):
+            return HttpError(SimpleNamespace(status=403, reason='Forbidden'),
+                             json.dumps({'error': {'errors': [{'reason': reason}]}}).encode())
+        self.assertEqual(youtube._err(http('uploadLimitExceeded')).wait, youtube.UPLOAD_LIMIT_WAIT)
+        q = youtube._err(http('quotaExceeded')).wait
+        self.assertTrue(timedelta(0) < q <= timedelta(hours=24, minutes=5))
+        self.assertIsNone(youtube._err(http('forbidden')).wait)
+
+    def test_retry_failed_posts(self):
+        """Keep (refused when a time passed), one every N minutes (the first at the start; uploads start again), back
+        to drafts; a post whose clip file is gone is left failed with the reason."""
+        from postkaro import hold
+        now = db.now().replace(second=0, microsecond=0)
+        a, b = self.ids[('youtube', 1)], self.ids[('youtube', 2)]
+        db.update_post(a, state='failed', error='x', remote_id='R1', when_utc=db.iso(now - timedelta(hours=1)))
+        db.update_post(b, state='failed', error='y', when_utc=db.iso(now + timedelta(minutes=30)))
+        self.assertEqual(hold.ids_for(self.bid, state='failed'), [a, b])
+        with self.assertRaises(ValueError):
+            hold.retry([a, b], 'keep', now=now)
+        self.assertEqual(db.post(a)['state'], 'failed')                # nothing changed
+        start = now + timedelta(hours=2)
+        r = hold.retry([a, b], 'every', start, now=now, every=90)
+        self.assertEqual((r['retried'], r['failed']), (2, []))
+        pa, pb = db.post(a), db.post(b)
+        self.assertEqual((pa['state'], pa['remote_id'], pa['error']), ('scheduled', None, None))
+        self.assertEqual((db.parse(pa['when_utc']), db.parse(pb['when_utc'])), (start, start + timedelta(minutes=90)))
+        db.update_post(a, state='failed')
+        Path(db.post_full(b)['clip']['file']).unlink()
+        db.update_post(b, state='failed')
+        r = hold.retry([a, b], 'every', None, now=now, every=30)
+        self.assertEqual(r['retried'], 1)
+        self.assertEqual([(f['id'], f['why']) for f in r['failed']], [(b, 'Its video file is gone (deleted or moved).')])
+        self.assertEqual((db.post(a)['state'], db.post(a)['when_utc'], db.post(b)['state']), ('scheduled', None, 'failed'))
+        r = hold.retry([b], 'drafts', now=now)                          # drafts: always possible
+        self.assertEqual((r['retried'], db.post(b)['state']), (1, 'draft'))
+
+    def test_retry_api_and_live_connection_knock(self):
+        from starlette.testclient import TestClient
+        from postkaro import server
+        key = paths.app_info()['key']
+        c = TestClient(server.make_app(), base_url=f"http://127.0.0.1:{paths.app_info()['port']}")
+        c.cookies.set('pk', key)
+        a = self.ids[('facebook', 1)]
+        db.update_post(a, state='failed', error='x')
+        r = c.post('/api/retry', json={'batch': self.bid, 'mode': 'every', 'every': 30, 'start': None}, headers={'X-PostKaro': key})
+        self.assertEqual((r.status_code, r.json()['retried']), (200, 1), r.text)
+        self.assertEqual(db.post(a)['state'], 'scheduled')
+        r = c.post('/api/retry', json={'all': True, 'mode': 'sideways'}, headers={'X-PostKaro': key})
+        self.assertEqual(r.json()['retried'], 0)                         # nothing failed any more
+        r = c.get('/', headers={'Upgrade': 'websocket', 'Connection': 'Upgrade', 'Origin': 'chrome-extension://abc'})
+        self.assertEqual(r.status_code, 400)                              # said no at once, quietly
+        self.assertTrue(server.QuietUpgrades().filter(type('R', (), {'getMessage': lambda s: 'Unsupported upgrade request.'})()) is False)
+
+    def test_one_every_needs_a_gap_and_a_start_ahead(self):
+        from postkaro import hold
+        now = db.now().replace(second=0, microsecond=0)
+        posts = [{'id': 1}, {'id': 2}, {'id': 3}]
+        self.assertEqual(hold.every_times(posts, 45, None, now), {1: None, 2: now + timedelta(minutes=45),
+                                                                  3: now + timedelta(minutes=90)})
+        for bad in (0, None):
+            with self.assertRaisesRegex(ValueError, 'at least 1 minute'):
+                hold.every_times(posts, bad, None, now)
+        with self.assertRaisesRegex(ValueError, 'has not passed'):
+            hold.every_times(posts, 30, now - timedelta(hours=1), now)
+
+    def test_posted_sorted_by_views(self):
+        """?sort=views: most views first (each post's best reading), posts without numbers after, pages kept apart."""
+        from starlette.testclient import TestClient
+        from postkaro import server
+        key = paths.app_info()['key']
+        c = TestClient(server.make_app(), base_url=f"http://127.0.0.1:{paths.app_info()['port']}")
+        c.cookies.set('pk', key)
+        a, b, d = self.ids[('youtube', 1)], self.ids[('youtube', 2)], self.ids[('facebook', 1)]
+        for pid in (a, b, d):
+            db.update_post(pid, state='live', remote_id=f'R{pid}', posted_at=db.iso(db.now()))
+        add = lambda pid, age, views: db.run('INSERT INTO stats (post_id, taken, age_days, data) VALUES (?, ?, ?, ?)',
+                                             (pid, db.iso(db.now()), age, json.dumps({'views': views})))
+        add(a, 1, 900)
+        add(a, 7, 50)                                                   # the day-7 reading is the one that counts
+        add(b, 7, 300)
+        get = lambda q: c.get(f'/api/posted?show=live&{q}', headers={'X-PostKaro': key}).json()['posts']
+        self.assertEqual([p['id'] for p in get('sort=views&limit=5')][:3], [b, a, d])
+        self.assertEqual([p['id'] for p in get('sort=views&limit=1&offset=1')], [a])
+        self.assertEqual(get('sort=views&limit=1')[0]['numbers']['reach'], 300)

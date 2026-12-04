@@ -73,7 +73,9 @@ at a time, so two big uploads never run together.
   `YouTube.hold` reads the status: public → PlatformError (can't hold); private with `publishAt` → `videos.update`
   part status with `privacyStatus` private and no `publishAt` (copying `embeddable`, `license`,
   `publicStatsViewable`, which an update would reset), then reads it back; still a time or not private → deleted,
-  False. The docs don't say an update without `publishAt` clears it, so the read-back decides.
+  False. The docs don't say an update without `publishAt` clears it, so the read-back decides. 0.18: the read-back
+  tries `READ_BACK_TRIES` (4) times, `READ_BACK_GAP` (2 s) apart, because YouTube can show the old status for a
+  moment after an update; every outcome is written in the post's log (kept, refused, or still showing the time).
 - Kept uploads store `remote.held_from` (processing / waiting). Removed ones lose `remote_id`, `remote`,
   `prepared_at`, so a resume uploads them again.
 - `resume(ids, mode, start)`: `keep` (refused, nothing changed, when a time is under 2 minutes ahead), `move` (first
@@ -106,7 +108,34 @@ not (a time passes). The pinned header keeps only the title, Hold and Schedule.
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.
 - `login=True`: the account is marked broken and the post fails with "reconnect".
+- `wait=timedelta` (0.18): an account-wide limit. See **Limits** below.
 - anything else: the post fails at once with the plain-word message.
+
+**Limits** (`worker.py`, 0.18): a `PlatformError` with `wait` doesn't fail the post. `hit_limit()` saves
+`limit_until`, `limit_why` and `limit_since` in the account's `extra`, moves the post one step back (an upload to
+`scheduled`, a publish to `waiting`) and sends one notification per limit (a new one only after the limit was
+cleared). Before each upload or publish, `wait_limit()` checks the account: while `limit_until` is ahead, the post
+gets `next_try` = that time and an error starting with `WAIT_TAG` ("Waiting: …, PostKaro tries again at …"); the page
+shows such posts as "Waiting for a limit". A successful upload or publish on that account clears the limit
+(`clear_limit`). A post kept back past its own time becomes `missed` with the reason. The waits:
+- YouTube `uploadLimitExceeded` (the channel's daily upload limit): 3 hours (`UPLOAD_LIMIT_WAIT`).
+- YouTube `quotaExceeded` (the Google project's 100 `videos.insert` a day): until 00:05 US Pacific time.
+- Meta code 9 / subcode 2207042 (Instagram's posts in 24 hours): 2 hours.
+- Meta code 368 or "We limit how often" (Meta's spam guard): 1 hour.
+
+**A clip file that is gone** (0.18): `missing_file()` checks before each upload and fails the post at once with
+plain words (no retries). `listing()` sends no thumbnail for such a clip, so the page draws an empty box instead of
+a broken picture.
+
+**Retry failed** (`hold.retry`, 0.18): `POST /api/retry {batch | all | ids, mode, start, every}` → `{retried,
+failed}`. Modes: `keep` (as resume), `every` (`every_times`: in their order, `every` minutes apart, the first at
+`start` or now; failed posts can be weeks apart, so their old gaps mean nothing), `drafts`. Each post is cleared
+(`remote_id`, `remote`, `prepared_at`, `attempts`, `next_try`, `error`) so it is uploaded again from the start. With
+keep or every, a post whose clip file is gone stays failed and is listed in `failed`.
+
+**Posted sorted by views** (`server.by_views`, 0.18): `/api/posted?sort=views` orders the posts by the reach of each
+one's best reading (as the page shows it), posts without readings last, newest first among equals, then takes the
+page's slice. The page keeps the choice in `localStorage` `pk-posted-sort`.
 
 **Changing a post that is already uploaded:**
 - YouTube changes it in place (`videos.update`).
@@ -204,6 +233,9 @@ am I?".
 - **Login returns are checked by their one-time `state` value.** The cookie isn't sent on a return from
   another site, so it can't do that job.
 - **Secrets never go to the page.** The page only sees "connected".
+- **No live connections** (0.18, `NoLiveConnection`): PostKaro has no WebSocket. A request asking for one gets a 400
+  at once, and the terminal or journal shows one line a day with its origin and path, so the program that keeps
+  asking can be found. The `QuietUpgrades` log filter drops uvicorn's own line for each such request.
 
 ## ClipKaro ↔ PostKaro
 

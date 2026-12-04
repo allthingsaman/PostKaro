@@ -301,6 +301,9 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
   press **Reconnect** on YouTube once.
 - **Instagram and Facebook:** press **Reconnect** once and allow everything (two read-only permissions).
 
+**Most views first (0.18):** the list on Posted can be sorted by views (the menu above the list). PostKaro
+remembers your choice. Posts with no numbers yet come last.
+
 ## The Queue: what the words mean
 
 | Word | What it means |
@@ -316,10 +319,16 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
 | **Missed** | The laptop was off at its time. |
 | **Cancelled** | You cancelled it. |
 | **On hold** | You held it (0.15). It goes nowhere until you resume it, also with the laptop off. |
+| **Waiting for a limit** | The account hit a daily limit (0.18). PostKaro waits and tries again by itself; the line under it says why and when. See *Daily limits*. |
 
 **The buttons:**
 - **Cancel:** stops a post. If it was already uploaded, PostKaro removes it from the platform.
 - **Retry:** tries a failed post again.
+- **Retry failed… (0.18):** many failed posts at once: on a video's Post page (the red bar above its clips) or
+  on **Posted** (**Retry N failed…**). A window shows how many failed on each platform, then asks how to send
+  them: **Keep their times** (only when none has passed), **One every** (for example one every 30 minutes, the
+  first at the time you pick) or **Back to drafts**. Each is uploaded again from the start. A post whose clip file
+  is gone stays failed, because it would only fail again.
 - **Back to drafts:** puts a failed or cancelled post back on the Post page. There you can change its
   text, time or channel, and schedule it again.
 - **Post now / New time / Skip:** for a missed post. Post it at once, give it a new time, or let it go.
@@ -399,11 +408,12 @@ on the platform), and Instagram posts become **Missed** (then Catch up). **With 
 | What you see | What it means | What to do |
 |---|---|---|
 | An Instagram post says "Instagram's upload server could not store the video" | Meta's server didn't store the video within its ~32-second limit (Meta error 1363008). It's slower with big files and at Meta's busy hours; mornings are best. It's on Meta's side, not yours. | Nothing. Since 0.12.1 PostKaro sends clips over 20 MB as a lighter copy and uploads in pieces, both of which help. It tries again by itself after 1, 2, 5, 15, 30, 60 and 120 minutes, and the error says when the next try is. |
-| A YouTube post says "used up today's YouTube allowance" | Your Google app can upload 100 videos a day. | Press **Retry** after YouTube's daily reset: midnight in California (1:30 pm in India). The post keeps its time. |
+| A post shows **Waiting for a limit** | The account hit a daily limit (0.18): YouTube's upload limit for your channel, the 100 uploads a day of your Google app, Instagram's posts in 24 hours, or Meta's guard against posting too often. | Nothing. The post doesn't fail: the account's posts wait, and PostKaro tries again by itself (the line under the post says when). You get one notification when it starts. To hit it less, see *Daily limits*. |
+| A post says "missed its time (a limit on the account kept it back)" | A post waited for a limit past its own time. | Press **Post now**, **New time**, or use **Catch up**. |
+| A post says "The clip's video file is gone" | The clip's video was deleted, or its folder was moved. | Make the clip again in ClipKaro, or cancel the post. **Retry** leaves such posts failed. |
 | **Reconnect soon** on the Accounts page | A login is about to run out (Instagram's lasts about 60 days). PostKaro also sends a notification 7 days and 1 day before. | Press **Reconnect** on that account. |
 | **Login failed** on the Accounts page | The login no longer works. | Press **Reconnect**, then **Retry** on the failed posts. |
 | A dark warning about "not one of your channels" | The clip comes from someone else's video. It may get a copyright claim or less reach. | Your choice. Add your own channels under **My channels** on the Accounts page, so their videos get no warning. |
-| **Video file not found** | The clip's video file was moved or deleted. | Put the file back, or add the video again. |
 | The page link doesn't open (`127.0.0.1:8765` can't be reached) | PostKaro isn't running: it was switched off, it crashed (on Windows it doesn't restart by itself), or you installed with `--no-service`. | Run `python3 run.py open` in the PostKaro folder (on Windows, `python`). `python3 run.py status` says whether it starts at login; `python3 run.py service on` switches that on. To see an error, run `python3 run.py serve`. |
 | The page looks old after an update | PostKaro still runs the old version. | Restart it (see *How PostKaro keeps running*), then reload the page. |
 
@@ -437,9 +447,23 @@ Under **Posting defaults** on the same page:
 
 | Platform | Limits |
 |---|---|
-| YouTube | Up to 3 minutes counts as a Short; longer becomes a normal video. Titles up to 100 characters. Your Google app can upload **100 videos a day**. PostKaro uploads YouTube posts as soon as you press Schedule, so more than 100 YouTube clips at once go over it, however far apart their times are. |
-| Instagram | **About 100 posts a day.** At most 5 hashtags. Captions up to 2,200 characters. The login lasts about 60 days, and PostKaro reminds you to reconnect. |
-| Facebook | Pages only, not personal profiles. Reels must be 3–90 seconds. **30 Reels a day.** |
+| YouTube | Up to 3 minutes counts as a Short; longer becomes a normal video. Titles up to 100 characters. **Two limits:** (1) YouTube's own **daily upload limit for each channel**. YouTube doesn't say the number; a channel with *advanced features* gets a higher one (see below). (2) Your Google app can upload **100 videos a day** for all your channels together; it starts again at midnight in California (1:30 pm in India). PostKaro uploads YouTube posts as soon as you press Schedule, so many clips at once can reach either limit, however far apart their times are. |
+| Instagram | **100 posts in 24 hours.** At most 5 hashtags. Captions up to 2,200 characters. The login lasts about 60 days, and PostKaro reminds you to reconnect. |
+| Facebook | Pages only, not personal profiles. Reels must be 3–90 seconds. **30 Reels in 24 hours** for each Page. |
+
+Meta also has a guard against spam: when an account posts a lot in a short time, it says "We limit how often you
+can post" for a few hours.
+
+**When a limit is hit (0.18),** PostKaro doesn't fail the post. That account's posts show **Waiting for a limit**
+and PostKaro tries again by itself: after 3 hours for YouTube's channel limit, after midnight in California for the
+Google app's 100, after 2 hours for Instagram's 24-hour limit, and after 1 hour for Meta's spam guard. Nothing is
+lost; the posts just go later. A post that waits past its own time shows as **Missed**.
+
+**A higher YouTube limit:** in YouTube Studio go to **Settings → Channel → Feature eligibility**. *Intermediate
+features* need only a phone number check. *Advanced features* give the higher daily upload limit; YouTube turns
+them on from your channel's history, or you can ask for them with a video selfie or an ID check (takes up to a
+few days). Even then there is a limit, only a higher one. Spreading uploads over the day (**One every**) is the
+surest way never to hit it. Meta has no verification that lifts its limits: post more slowly instead.
 
 ## Commands
 
