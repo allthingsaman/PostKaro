@@ -1749,12 +1749,15 @@ function studioDraw() {
   };
   let mk = 0;
   const momFlat = mom.lines.flatMap(l => l.words);
+  // where the clip comes from in the video: its earliest to its latest second (a hook-first clip opens on a later line)
+  const span = (d.ranges || []).length ? [Math.min(...d.ranges.map(r => r[0])), Math.max(...d.ranges.map(r => r[1]))]
+                                      : [d.start, d.end];
   $('#main').innerHTML = `
     <div class="sticky-head">
       <a class="back" href="#/post/${d.batch_id}">${icon('arrow-left', 14)}${esc(d.video_title)}</a>
       <div class="page-head"><div style="min-width:0"><h1><span class="num">#${d.no}</span> ${esc(d.title)}</h1>
         <div class="meta"><span class="num">${fmtDur(d.duration)}</span><span>${d.pieces} piece${d.pieces === 1 ? '' : 's'}</span>
-          <span>in the video ${fmtClock(d.start)}–${fmtClock(d.end)}</span></div></div>
+          <span>in the video ${fmtClock(span[0])}–${fmtClock(span[1])}</span></div></div>
         <div class="actions">
           ${d.can_undo ? `<button class="btn" id="st-undo" title="Put the clip back as it was before the last change">${icon('undo-2', 16)}Undo last change</button>` : ''}
           <button class="btn btn-primary" id="st-go" ${n ? '' : 'disabled'}>${icon('refresh-cw', 16)}Make the clip again${n ? ` <span class="num">(${n})</span>` : ''}</button>
