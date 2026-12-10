@@ -1680,6 +1680,7 @@ function stChanges() {                                   // the pending changes 
   if (c.emoji) out.emoji_off = [...c.emoji];
   if (c.moods) out.moods_off = [...c.moods];
   if (c.whooshes != null) out.whooshes = c.whooshes;
+  if (c.order) out.order = c.order;                      // hook first (ClipKaro v2.18): 'normal' or 'hook'
   if (c.broll) out.broll_off = [...c.broll];
   if (c.cuts.length) out.cut = c.cuts.map(x => [x.a, x.b]);
   if (c.adds.length) out.add = c.adds.map(x => [x.a, x.b]);
@@ -1690,7 +1691,7 @@ function stChanges() {                                   // the pending changes 
 
 function stCount() {
   const c = stChanges();
-  return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null)
+  return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null) + !!c.order
     + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.broll_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
     + (c.emoji_add || []).length + (c.sfx_add || []).length;
 }
@@ -1733,6 +1734,8 @@ function studioDraw() {
   const emojiOff = c.emoji ?? new Set(d.emoji.filter(e => !e.on).map(e => e.word));
   const moodOff = c.moods ?? new Set(d.moods.filter(m => !m.on).map(m => m.t));
   const whoosh = c.whooshes ?? d.whooshes;
+  const hookNow = !!d.order && d.order !== 'plain';      // the clip opens on a hook said later (ClipKaro v2.18)
+  const hookOn = c.order ? c.order === 'hook' : hookNow;
   const brollOff = c.broll ?? new Set((d.broll || []).filter(b => !b.on).map(b => b.i));
   const FR = {auto: 'Automatic', left: 'Left person', right: 'Right person', center: 'Centre', split: 'Both people', full: 'Whole picture'};
   const n = stCount();
@@ -1778,6 +1781,11 @@ function studioDraw() {
           <div class="words">${edge(d.edges.end, 'end')}</div>
           ${c.end != null ? `<p class="studio-change">${icon('check', 14)}Ends ${c.end > d.end ? 'later' : 'earlier'} by ${Math.abs(c.end - d.end).toFixed(1)} s
             <button type="button" class="btn-link" data-reset="end">Keep the old end</button></p>` : ''}
+          ${hookNow || d.can_hook_order ? `<h2>Hook first</h2>
+          <p class="hint">${hookNow ? `The clip opens on a line said later (${esc(d.order_label)}), then goes back.`
+            : 'The clip opened on a line said later before you switched it off.'} Off plays it in the order it was said.</p>
+          <div class="toggles"><label class="switch"><input type="checkbox" id="st-hook" ${hookOn ? 'checked' : ''}>
+            <span class="track"></span><span>Open on the hook</span></label></div>` : ''}
         </section>
         <section class="panel studio-panel" id="st-words">
           <h2>Words</h2>
@@ -1883,6 +1891,8 @@ function studioDraw() {
     ST.ch.broll = off.size === was.size && [...off].every(x => was.has(x)) ? null : off;
     studioDraw();
   });
+  const hk = $('#st-hook');
+  if (hk) hk.onchange = e => { ST.ch.order = e.target.checked === hookNow ? null : (e.target.checked ? 'hook' : 'normal'); studioDraw(); };
   $('#st-whoosh').onchange = e => { ST.ch.whooshes = e.target.checked === d.whooshes ? null : e.target.checked; studioDraw(); };
   // Add a moment
   $('#mom-find').onsubmit = async e => {

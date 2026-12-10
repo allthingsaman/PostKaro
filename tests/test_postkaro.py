@@ -375,6 +375,7 @@ FAKE_RUN = """import json, sys, time
 args = sys.argv[1:]
 if '--apply' in args or '--undo' in args:
     changes = sys.stdin.read() if '--apply' in args else ''
+    open('last-changes.json', 'w').write(changes)
     print('STEP saved', flush=True)
     for step in ('cut', 'edit', 'check'):
         print('STEP ' + step, flush=True)
@@ -433,6 +434,13 @@ class TestStudio(Base):
         bad = self.wait(studio.start(c['id'], {'framing': 'bad'}))
         self.assertEqual(bad['state'], 'failed')
         self.assertTrue(any('working on' in ln for ln in bad['lines']))
+
+    def test_the_hook_first_switch_goes_to_clipkaro_as_is(self):
+        root, bid = self.clipkaro()                    # 0.18.1: "Open on the hook" off / on (ClipKaro v2.18)
+        c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))
+        for order in ('normal', 'hook'):
+            self.assertEqual(self.wait(studio.start(c['id'], {'order': order}))['state'], 'done')
+            self.assertEqual(json.loads((root / 'last-changes.json').read_text()), {'order': order})
 
     def test_lines_for_add_a_moment(self):
         root, bid = self.clipkaro()
