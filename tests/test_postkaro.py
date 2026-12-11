@@ -1579,13 +1579,14 @@ class TestWindowsAndMac(unittest.TestCase):
         from unittest import mock
         import run
         full = '/opt/homebrew/opt/ffmpeg-full/bin'
+        # p.replace: the test also runs on Windows, where os.path.join puts a backslash before "ffmpeg"
         with mock.patch.object(sys, 'platform', 'darwin'), \
-                mock.patch('os.path.isfile', lambda p: p == full + '/ffmpeg'), \
+                mock.patch('os.path.isfile', lambda p: p.replace('\\', '/') == full + '/ffmpeg'), \
                 mock.patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}):
             run.find_ffmpeg()
             self.assertTrue(os.environ['PATH'].startswith(full + os.pathsep))
         with mock.patch.object(sys, 'platform', 'darwin'), mock.patch('shutil.which', lambda n: None), \
-                mock.patch('os.path.isfile', lambda p: p == '/opt/homebrew/bin/ffmpeg'), \
+                mock.patch('os.path.isfile', lambda p: p.replace('\\', '/') == '/opt/homebrew/bin/ffmpeg'), \
                 mock.patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}):
             run.find_ffmpeg()                    # a login item doesn't see Homebrew's folder
             self.assertTrue(os.environ['PATH'].endswith(os.pathsep + '/opt/homebrew/bin'))
