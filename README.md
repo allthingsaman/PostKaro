@@ -206,6 +206,7 @@ you see.
 | Even gaps over a few hours or days | Under **When**, pick **Spread over**. |
 | A fixed gap, like one clip every hour | Under **When**, pick **One every**. |
 | Start right after the videos you already scheduled | Pick **Spread over** or **One every**, then press **After my last post**. |
+| Nothing at night | Switch on **Posting hours** on the Accounts page (for example 9:00 to 21:00). |
 
 The times for all clips of a video are set in the **All clips of this video** panel, above the clips. It has
 two rows:
@@ -256,6 +257,20 @@ Instagram, it also counts the posts you already scheduled from other videos on t
 
 > **Tip for many clips:** over 1 day, more than 100 clips go over Instagram's 100 posts a day. Spread
 > them over 2 days or more, or pick One every 15 minutes or more.
+
+**Posting hours (0.19): nothing at night.** On the Accounts page, switch on **Posting hours** and pick the hours
+your viewers are awake, for example 9:00 to 21:00. Then the night does not count when PostKaro works out times:
+- **Spread over 3 days** means three days of 12 hours, so 36 hours, not 72. 6 clips go 6 hours apart: 9:00 and
+  15:00 on each of the three days.
+- **One every 1 day** means once each day, at the same time. Hours count only the open hours: one every 2 hours
+  from 20:00 gives 20:00, then 9:00 and 11:00 the next day.
+- A start time at night, or pressing Schedule at night, moves clip #1 to the next morning's start.
+- 21:00 itself counts as night: a clip due at exactly 21:00 goes at 9:00 the next day.
+- The hours may run past midnight, for example 10:00 to 01:00.
+
+Retry's **One every** and Resume's **Move them** stay inside the posting hours too, and **Plan for me** adds no
+extra time outside them. Times you type yourself, and your usual times, stay as you typed them. The line under
+the choices always shows the real first and last times before you press anything.
 
 ## Looking at a clip
 
@@ -438,6 +453,7 @@ Under **Posting defaults** on the same page:
 | Time zone | The times you type and see are in this zone. |
 | Clips per day | How many clips "Plan for me" puts on each platform per day. |
 | Usual times | Where "Plan for me" puts each day's first clip, per platform. |
+| Posting hours | Off, or the hours PostKaro may put posts in (0.19). Spread over, One every, Retry and Resume skip the rest of the day. See [Picking the times](#picking-the-times). |
 | My channels | Videos from these channels get no copyright warning. One per line. |
 | YouTube visibility | Public, Unlisted or Private. Unlisted is handy for a quiet test. |
 | Made for kids | YouTube asks this for every video. |

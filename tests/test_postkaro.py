@@ -784,6 +784,106 @@ class TestPlanner(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
+class TestPostingHours(unittest.TestCase):
+    """0.19 posting hours: the clock stops outside them (made-up times, in India's time zone)."""
+    IST = __import__('zoneinfo').ZoneInfo('Asia/Kolkata')
+
+    def setUp(self):
+        reset_db()
+        self.h = planner.hours(self.s('09:00', '21:00'))
+
+    def s(self, a, b, on=True):
+        return {'timezone': 'Asia/Kolkata', 'times': {'youtube': ['18:00']}, 'per_day': 1,
+                'posting_hours': {'on': on, 'from': a, 'to': b}}
+
+    def at(self, day, hh, mm=0):                       # a time on the local clock, as UTC
+        return datetime(2026, 12, day, hh, mm, tzinfo=self.IST).astimezone(UTC)
+
+    def local(self, times):
+        return {k: v and v.astimezone(self.IST).strftime('%d %H:%M') for k, v in times.items()}
+
+    def test_the_owners_example(self):
+        """His words: 9 AM to 9 PM, 6 clips over 3 days = 36 hours, one every 6 hours, 2 a day, none at night."""
+        self.assertEqual((self.h.start, self.h.length, planner.day_minutes(self.h)), (540, 720, 720))
+        times, gap = planner.spread(list(range(1, 7)), 3 * planner.day_minutes(self.h), self.at(20, 8),
+                                    self.at(20, 9), h=self.h)
+        self.assertEqual(gap, timedelta(hours=6))
+        self.assertEqual(self.local(times), {1: '20 09:00', 2: '20 15:00', 3: '21 09:00', 4: '21 15:00',
+                                             5: '22 09:00', 6: '22 15:00'})
+
+    def test_night_moves_to_the_morning(self):
+        """Pressing Schedule at night, or a start time at night: the first goes at the next 9:00, not at once. By
+        day without a start, the first still goes when Schedule is pressed."""
+        times, _ = planner.spread([1, 2, 3], 0, self.at(20, 23, 30), every=360, h=self.h)
+        self.assertEqual(self.local(times), {1: '21 09:00', 2: '21 15:00', 3: '22 09:00'})
+        times, _ = planner.spread([1, 2], 0, self.at(20, 12), self.at(20, 22), every=60, h=self.h)
+        self.assertEqual(self.local(times), {1: '21 09:00', 2: '21 10:00'})
+        times, _ = planner.spread([1, 2, 3], 0, self.at(20, 19), every=60, h=self.h)
+        self.assertEqual(self.local(times), {1: None, 2: '20 20:00', 3: '21 09:00'})   # 21:00 is night: next morning
+
+    def test_hours_and_days_count_posting_time(self):
+        """One every 1 day = once each posting day, at the same time; hours count only the open hours."""
+        now = self.at(20, 11)
+        times, _ = planner.spread([1, 2, 3], 0, now, every=planner.day_minutes(self.h), h=self.h)
+        self.assertEqual(self.local(times), {1: None, 2: '21 11:00', 3: '22 11:00'})
+        times, gap = planner.spread([1, 2, 3, 4], 120, self.at(20, 20), h=self.h)       # 2 hours, 4 clips
+        self.assertEqual(gap, timedelta(minutes=30))
+        self.assertEqual(self.local(times), {1: None, 2: '20 20:30', 3: '21 09:00', 4: '21 09:30'})
+
+    def test_hours_past_midnight(self):
+        """10:00 to 01:00 is 15 hours a day, and 23:00 and 0:00 are inside."""
+        h = planner.hours(self.s('10:00', '01:00'))
+        self.assertEqual(h.length, 15 * 60)
+        times, _ = planner.spread(list(range(1, 6)), 0, self.at(20, 22), every=60, h=h)
+        self.assertEqual(self.local(times), {1: None, 2: '20 23:00', 3: '21 00:00', 4: '21 10:00', 5: '21 11:00'})
+        times, _ = planner.spread([1], 0, self.at(21, 2), every=60, h=h)               # 2 AM: wait for 10:00
+        self.assertEqual(self.local(times), {1: '21 10:00'})
+
+    def test_off_or_wrong_means_every_hour_counts(self):
+        """Off, the same start and end, or a time that isn't one: no posting hours, the times as in 0.18."""
+        for s in (self.s('09:00', '21:00', on=False), self.s('09:00', '09:00'), self.s('9 AM', '21:00'),
+                  {'timezone': 'UTC'}):
+            self.assertIsNone(planner.hours(s), s)
+        now = self.at(20, 23)
+        times, gap = planner.spread([1, 2, 3], 3 * planner.day_minutes(None), now)
+        self.assertEqual((gap, times), (timedelta(days=1), {1: None, 2: now + timedelta(days=1), 3: now + timedelta(days=2)}))
+
+    def test_between_is_advance_backwards(self):
+        """between() counts the posting time that advance() walks: from Sunday 11:00 to Monday 11:00 is 12 hours,
+        a night is nothing, and advance by between lands on the same time."""
+        self.assertEqual(planner.between(self.at(20, 11), self.at(21, 11), self.h), timedelta(hours=12))
+        self.assertEqual(planner.between(self.at(20, 21), self.at(21, 9), self.h), timedelta(0))
+        self.assertEqual(planner.between(self.at(21, 9), self.at(20, 9), self.h), timedelta(0))
+        a = self.at(20, 10, 15)
+        for b in (self.at(20, 18), self.at(22, 9, 1), self.at(25, 20, 59)):
+            self.assertEqual(planner.advance(a, planner.between(a, b, self.h), self.h), b)
+
+    def test_retry_and_resume_stay_inside(self):
+        """Retry's One every waits for the morning at night; Resume's Move keeps the posting-time gaps, so posts
+        that were 9:00 and 15:00 moved to 18:00 go at 18:00 and 12:00 the next day."""
+        from postkaro import hold
+        posts = [{'id': 1}, {'id': 2}]
+        self.assertEqual(self.local(hold.every_times(posts, 60, None, self.at(20, 22), self.h)),
+                         {1: '21 09:00', 2: '21 10:00'})
+        self.assertEqual(self.local(hold.every_times(posts, 60, None, self.at(20, 12), self.h)), {1: None, 2: '20 13:00'})
+        held = [{'id': 1, 'when_utc': db.iso(self.at(22, 9))}, {'id': 2, 'when_utc': db.iso(self.at(22, 15))}]
+        self.assertEqual(self.local(hold.new_times(held, 'move', self.at(20, 18), self.at(20, 12), self.h)),
+                         {1: '20 18:00', 2: '21 12:00'})
+        self.assertEqual(self.local(hold.new_times(held, 'move', None, self.at(20, 23), self.h)),   # at night: morning
+                         {1: '21 09:00', 2: '21 15:00'})
+        self.assertEqual(self.local(hold.new_times(held, 'move', self.at(20, 18), self.at(20, 12))),  # off: as before
+                         {1: '20 18:00', 2: '21 00:00'})
+
+    def test_plan_for_me_adds_no_time_outside(self):
+        """Plan for me's extra times (3 hours after the last) stop at the end; the usual times stay as typed."""
+        s = {**self.s('09:00', '21:00'), 'per_day': 3}
+        self.assertEqual(planner.day_times('youtube', s), [(18, 0)])                  # 21:00 is the end: not inside
+        self.assertEqual(planner.day_times('youtube', {**s, 'times': {'youtube': ['12:00']}}), [(12, 0), (15, 0), (18, 0)])
+        self.assertEqual(planner.day_times('youtube', {**s, 'times': {'youtube': ['22:30']}}), [(22, 30)])  # his own time
+        off = {**s, 'posting_hours': {'on': False}}
+        self.assertEqual(planner.day_times('youtube', off), [(18, 0), (21, 0)])
+
+
 class TestWorker(Base):
     def schedule(self, platform, when, clip_no=1):
         proj = clipkaro_project(self.tmp) if not db.one('SELECT id FROM batches') else None
@@ -1136,6 +1236,47 @@ class TestServer(Base):
             r = self.c.post(f'/api/batch/{bid}/spread', json={'every': bad}, headers=self.h)
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(db.rows('SELECT id, when_utc FROM posts ORDER BY id'), kept)
+
+    def test_spread_days_inside_posting_hours(self):
+        """0.19: with posting hours on (Accounts), {days} counts a day as one stretch of them: 2 clips over 1 day
+        from 9:00 go at 9:00 and 15:00, one every day goes at 9:00 the next day; the answer names the hours.
+        Off, a day is 24 hours again."""
+        self.c.cookies.set('pk', self.key)
+        self.connect_all()
+        kit.import_kit(clipkaro_project(self.tmp))
+        bid = db.one('SELECT id FROM batches')['id']
+        r = self.c.put('/api/settings', json={'posting_hours': {'on': True, 'from': '9:00', 'to': '21:00'}}, headers=self.h)
+        self.assertEqual((r.status_code, r.json()['posting_hours']), (200, {'on': True, 'from': '09:00', 'to': '21:00'}))
+        day = (db.now().astimezone(settings.tz()) + timedelta(days=1)).date().isoformat()
+        nine = settings.from_local(f'{day}T09:00')
+
+        def times():
+            return sorted({db.parse(x['when_utc']) - nine for x in db.rows('SELECT when_utc FROM posts WHERE enabled=1')})
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'days': 1, 'start': f'{day}T09:00'}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()['gap'], r.json()['first'], r.json()['last'], r.json()['hours']),
+                         (6 * 3600.0, f'{day}T09:00', f'{day}T15:00', {'from': '09:00', 'to': '21:00'}))
+        self.assertEqual(times(), [timedelta(0), timedelta(hours=6)])
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'every_days': 1, 'start': f'{day}T09:00'}, headers=self.h)
+        self.assertEqual(times(), [timedelta(0), timedelta(days=1)])
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'every_days': 'soon'}, headers=self.h)
+        self.assertEqual(r.status_code, 400)
+        self.c.put('/api/settings', json={'posting_hours': {'on': False}}, headers=self.h)
+        r = self.c.post(f'/api/batch/{bid}/spread', json={'days': 1, 'start': f'{day}T09:00'}, headers=self.h)
+        self.assertEqual((r.json()['gap'], r.json()['hours']), (12 * 3600.0, None))
+        self.assertEqual(times(), [timedelta(0), timedelta(hours=12)])
+
+    def test_posting_hours_setting_is_checked(self):
+        """Times that aren't times, or the same start and end, are refused and nothing is saved; an end before the
+        start (past midnight) is fine."""
+        self.c.cookies.set('pk', self.key)
+        for bad in ({'from': '9 AM', 'to': '21:00'}, {'from': '25:00', 'to': '21:00'}, {'from': '10:00', 'to': '10:00'}):
+            r = self.c.put('/api/settings', json={'posting_hours': {'on': True, **bad}}, headers=self.h)
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(settings.load()['posting_hours'], {'on': False, 'from': '09:00', 'to': '21:00'})
+        r = self.c.put('/api/settings', json={'posting_hours': {'on': True, 'from': '10:00', 'to': '01:00'}}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(planner.hours(settings.load()).length, 15 * 60)
 
     def test_spread_counts_instagram_posts_of_other_videos(self):
         """Instagram's 100 a day counts the posts already on their way to the same account, from other videos too;
@@ -2239,6 +2380,15 @@ class TestLimits(Base):
         r = c.post('/api/retry', json={'batch': self.bid, 'mode': 'every', 'every': 30, 'start': None}, headers={'X-PostKaro': key})
         self.assertEqual((r.status_code, r.json()['retried']), (200, 1), r.text)
         self.assertEqual(db.post(a)['state'], 'scheduled')
+        b = self.ids[('facebook', 2)]                                    # 0.19: one every 1 day = one posting day
+        for pid in (a, b):
+            db.update_post(pid, state='failed', error='x')
+        settings.save({'posting_hours': {'on': True, 'from': '00:00', 'to': '12:00'}})
+        start = settings.to_local(db.now() + timedelta(days=2)).split('T')[0] + 'T01:00'
+        r = c.post('/api/retry', json={'ids': [a, b], 'mode': 'every', 'every_days': 1, 'start': start}, headers={'X-PostKaro': key})
+        self.assertEqual((r.status_code, r.json()['retried']), (200, 2), r.text)
+        self.assertEqual([db.post(i)['when_utc'] for i in (a, b)],
+                         [db.iso(settings.from_local(start)), db.iso(settings.from_local(start) + timedelta(days=1))])
         r = c.post('/api/retry', json={'all': True, 'mode': 'sideways'}, headers={'X-PostKaro': key})
         self.assertEqual(r.json()['retried'], 0)                         # nothing failed any more
         r = c.get('/', headers={'Upgrade': 'websocket', 'Connection': 'Upgrade', 'Origin': 'chrome-extension://abc'})

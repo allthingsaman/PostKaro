@@ -14,6 +14,9 @@ DEFAULTS = {
     'timezone': 'Asia/Kolkata',
     'times': {'youtube': ['18:00'], 'instagram': ['19:00'], 'facebook': ['20:00']},
     'per_day': 1,                    # clips per day on each platform ("Plan for me")
+    # 0.19: the hours of the day PostKaro may put posts in (planner.py). Spread over, One every, Retry and Resume
+    # count only these hours ("3 days" = three of them); off: every hour counts. "to" before "from": past midnight
+    'posting_hours': {'on': False, 'from': '09:00', 'to': '21:00'},
     'my_channels': [],               # no "not your video" warning for these channel names
     'youtube_made_for_kids': False,
     'youtube_notify_subscribers': True,

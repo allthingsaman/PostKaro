@@ -11,10 +11,12 @@ A post being uploaded or published right now is waited for (the worker holds its
 
 Resume: keep the times (when none has passed), or move them so the first goes at a chosen time and the rest
 keep their gaps, or send them back to drafts (then Spread or Plan for me on the Post page).
+With posting hours on (0.19, planner.py), the gaps that are kept are posting time, so a moved series stays inside
+the hours; Retry's "One every" counts posting time too.
 """
 from datetime import timedelta
 
-from . import db, worker
+from . import db, planner, worker
 from .platforms import get as platform
 from .platforms.base import PlatformError
 
@@ -73,9 +75,9 @@ def hold(ids):
     return {'held': held, 'removed': removed, 'failed': failed}
 
 
-def new_times(posts, mode, start=None, now=None):
+def new_times(posts, mode, start=None, now=None, h=None):
     """{post id: UTC datetime or None (go now)} for a resume. keep: the times they have (refused when one has
-    passed); move: the first goes at `start` (None: now), the rest keep their gaps."""
+    passed); move: the first goes at `start` (None: now), the rest keep their gaps (0.19: in posting time, h)."""
     now = now or db.now()
     whens = {p['id']: db.parse(p['when_utc']) for p in posts}
     if mode == 'keep':
@@ -91,19 +93,19 @@ def new_times(posts, mode, start=None, now=None):
     first = min((w for w in whens.values() if w), default=None)
     out = {}
     for pid, w in whens.items():
-        t = (start or now) + (w - first if w and first else timedelta(0))
+        t = planner.advance(start or now, planner.between(first, w, h) if w and first else timedelta(0), h)
         out[pid] = None if not start and t <= now + timedelta(minutes=1) else t
     return out
 
 
-def resume(ids, mode, start=None, now=None):
+def resume(ids, mode, start=None, now=None, h=None):
     """Send held posts on (mode keep / move, see new_times) or back to drafts (mode drafts).
     -> {'resumed', 'failed': [...]}. Raises ValueError for a choice that can't be done (nothing changes then)."""
     now = now or db.now()
     posts = [p for p in (db.post_full(i) for i in ids) if p and p['state'] == 'held']
     if not posts:
         return {'resumed': 0, 'failed': []}
-    times = new_times(posts, mode, start, now) if mode != 'drafts' else {}
+    times = new_times(posts, mode, start, now, h) if mode != 'drafts' else {}
     done, failed = 0, []
     for p in posts:
         lk = worker.lock(p['id'])
@@ -143,18 +145,18 @@ def resume(ids, mode, start=None, now=None):
     return {'resumed': done, 'failed': failed}
 
 
-def every_times(posts, every, start=None, now=None):
-    """0.18 Retry's "One every": the posts in their order, `every` minutes apart, the first at `start` (None: now)."""
+def every_times(posts, every, start=None, now=None, h=None):
+    """0.18 Retry's "One every": the posts in their order, `every` minutes apart, the first at `start` (None: now).
+    0.19: minutes of posting time (h), so at night the first waits for the next start."""
     now = now or db.now()
     if not every or every < 1:
         raise ValueError('Pick a gap of at least 1 minute.')
     if start and start < now - timedelta(minutes=1):
         raise ValueError('Pick a start time that has not passed (or leave it empty for now).')
-    gap = timedelta(minutes=every)
-    return {p['id']: (start + gap * k if start else (None if k == 0 else now + gap * k)) for k, p in enumerate(posts)}
+    return planner.series([p['id'] for p in posts], timedelta(minutes=every), now, start, h)
 
 
-def retry(ids, mode, start=None, now=None, every=None):
+def retry(ids, mode, start=None, now=None, every=None, h=None):
     """0.18: send failed posts again, all at once: keep their times (when none has passed), one every `every` minutes
     (in their order, the first at `start`, None: now; failed posts can be weeks apart, so their old gaps mean
     nothing), or back to drafts. Each is uploaded again from the start. A post whose clip file is gone is left
@@ -172,9 +174,9 @@ def retry(ids, mode, start=None, now=None, every=None):
         if not posts:
             return {'retried': 0, 'failed': failed}
         if mode == 'every':
-            times = every_times(posts, every, start, now)
+            times = every_times(posts, every, start, now, h)
         elif mode == 'keep':
-            times = new_times(posts, mode, start, now)
+            times = new_times(posts, mode, start, now, h)
         else:
             raise ValueError('Unknown way to retry.')
     else:

@@ -371,32 +371,43 @@ def spread(request, body):
     """"Spread over": even times for the batch's ticked drafts, in clip number order (still drafts:
     Schedule sends them), from now or from the start time picked ('YYYY-MM-DDTHH:MM', the user's time
     zone). {minutes}: over this long; or (0.17) {every}: one clip every this many minutes. Warns when a daily
-    limit would be passed."""
+    limit would be passed. 0.19: with posting hours on, the minutes are posting time, and {days} / {every_days}
+    count a day as one stretch of posting hours (24 hours without them). Answers the posting hours used."""
     bid = int(request.path_params['id'])
     rows = db.rows("SELECT p.*, c.id clip FROM posts p JOIN clips c ON c.id=p.clip_id "
                    "WHERE c.batch_id=? AND c.removed=0 AND p.enabled=1 AND p.state='draft' ORDER BY c.no, p.id", (bid,))
     order = list(dict.fromkeys(r['clip'] for r in rows))           # each clip once, in clip number order
-    now = db.now()
+    now, s = db.now(), settings.load()
+    h = planner.hours(s)
     try:
-        start = settings.from_local(body['start']) if body.get('start') else None
+        start = settings.from_local(body['start'], s) if body.get('start') else None
     except ValueError:
         raise ApiError('Type the start as a date and a time.')
     try:
-        every = float(body['every']) if body.get('every') is not None else None
-        minutes = float(body.get('minutes') or 0)
+        every = (float(body['every']) if body.get('every') is not None
+                 else float(body['every_days']) * planner.day_minutes(h) if body.get('every_days') is not None else None)
+        minutes = (float(body['days']) * planner.day_minutes(h) if body.get('days') is not None
+                   else float(body.get('minutes') or 0))
     except (TypeError, ValueError):
         raise ApiError('Type the time as a number.')
-    times, gap = planner.spread(order, minutes, now, start, every)
+    times, gap = planner.spread(order, minutes, now, start, every, h)
     for r in rows:
         db.update_post(r['id'], when_utc=db.iso(times[r['clip']]))
     count = {p: sum(r['platform'] == p for r in rows) for p in ('youtube', 'instagram', 'facebook')}
-    last = times[order[-1]] if order else None
+    first, last = times[order[0]], times[order[-1]]                # first: None when it goes at Schedule
     return {'clips': len(order), 'gap': gap.total_seconds(), 'instagram': count['instagram'],
-            'first': settings.to_local(start) if start else None, 'last': settings.to_local(last) if last else None,
+            'first': settings.to_local(first, s) if first else None, 'last': settings.to_local(last, s) if last else None,
+            'hours': posting_hours_view(s),
             'warnings': instagram_day_warnings([r for r in rows if r['platform'] == 'instagram'], times, now)
             + ([f"{count['youtube']} YouTube posts: PostKaro uploads them all right away (YouTube makes each one live "
                 f'at its time), and your Google project may upload {YOUTUBE_DAY} a day, so the rest would fail until '
                 'the next day.'] if count['youtube'] > YOUTUBE_DAY else [])}
+
+
+def posting_hours_view(s):
+    """{from, to} of the posting hours in use (0.19), or None when every hour counts."""
+    ph = s.get('posting_hours') or {}
+    return {'from': ph['from'], 'to': ph['to']} if planner.hours(s) else None
 
 
 def instagram_day_warnings(rows, times, now):
@@ -626,7 +637,7 @@ def resume_posts(request, body):
     s = settings.load()
     try:
         start = settings.from_local(body['start'], s) if body.get('start') else None
-        r = hold.resume(_hold_ids(body, held=True), body.get('mode') or 'keep', start)
+        r = hold.resume(_hold_ids(body, held=True), body.get('mode') or 'keep', start, h=planner.hours(s))
     except ValueError as e:
         raise ApiError(str(e))
     poke()
@@ -635,18 +646,22 @@ def resume_posts(request, body):
 
 def retry_posts(request, body):
     """0.18: {batch | all | ids, mode: keep | every | drafts, every: minutes, start}: send failed posts again.
-    -> {retried, failed: [{id, clip, platform, why}]} (failed: left as they were, e.g. the clip file is gone)."""
+    -> {retried, failed: [{id, clip, platform, why}]} (failed: left as they were, e.g. the clip file is gone).
+    0.19: {every_days} instead of every counts a day as one stretch of posting hours."""
     s = settings.load()
+    h = planner.hours(s)
     try:
         start = settings.from_local(body['start'], s) if body.get('start') else None
     except ValueError:
         raise ApiError('Type the start as a date and a time.')
     try:
-        every = float(body['every']) if body.get('every') not in (None, '') else None
+        every = (float(body['every']) if body.get('every') not in (None, '')
+                 else float(body['every_days']) * planner.day_minutes(h) if body.get('every_days') not in (None, '')
+                 else None)
     except (TypeError, ValueError):
         raise ApiError('Type the gap as a number.')
     try:
-        r = hold.retry(_hold_ids(body, held=False, state='failed'), body.get('mode') or 'keep', start, every=every)
+        r = hold.retry(_hold_ids(body, held=False, state='failed'), body.get('mode') or 'keep', start, every=every, h=h)
     except ValueError as e:
         raise ApiError(str(e))
     poke()
@@ -712,6 +727,17 @@ def numbers_gaps(request, body):
 
 
 def save_settings(request, body):
+    if 'posting_hours' in body:                     # 0.19: two times of day, not the same; checked before saving
+        ph = body['posting_hours'] if isinstance(body['posting_hours'], dict) else {}
+        ph = {**settings.load()['posting_hours'], **ph}
+        try:
+            a, b = planner.clock(ph.get('from')), planner.clock(ph.get('to'))
+        except (TypeError, ValueError):
+            raise ApiError('Type the posting hours as two times of day, like 09:00 and 21:00.')
+        if a == b:
+            raise ApiError('Posting hours need an end time that differs from the start.')
+        body = {**body, 'posting_hours': {'on': bool(ph.get('on')), 'from': f'{a // 60:02d}:{a % 60:02d}',
+                                          'to': f'{b // 60:02d}:{b % 60:02d}'}}
     s = settings.save(body)
     try:
         settings.to_local(db.now(), s)

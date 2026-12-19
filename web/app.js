@@ -277,6 +277,43 @@ function actionButtons(p) {
 const HOLDABLE = ['scheduled', 'processing', 'waiting', 'missed', 'uploading', 'publishing'];
 const addMin = (local, m) => new Date(Date.parse(local + ':00Z') + m * 60000).toISOString().slice(0, 16);
 const minutesBetween = (a, b) => (Date.parse(b + ':00Z') - Date.parse(a + ':00Z')) / 60000;
+
+// Posting hours (0.19): the hours of the day PostKaro may put posts in (Accounts). The clock stops outside them,
+// worked out on the page's local times ('YYYY-MM-DDTHH:MM' in the settings' time zone) with the server's rule
+// (planner.advance): the start is inside, the end is not. null: off, every hour counts
+function postingHours() {
+  const h = S?.settings?.posting_hours;
+  if (!h?.on) return null;
+  const min = x => { const [a, b] = String(x || '').split(':').map(Number); return a * 60 + b; };
+  const start = min(h.from), len = ((min(h.to) - start) % 1440 + 1440) % 1440;
+  return Number.isFinite(len) && len ? {start, len, from: h.from, to: h.to} : null;
+}
+const unitMin = u => Number(u) === 1440 && postingHours() ? postingHours().len : Number(u);   // a day = one stretch
+const localMin = local => Date.parse(local.slice(0, 16) + ':00Z') / 60000;
+const minLocal = m => new Date(Math.floor(m + 1e-6) * 60000).toISOString().slice(0, 16);
+function advMin(t, gap, h) {                           // minutes on the local clock, moved on by gap of posting time
+  if (!h) return t + gap;
+  for (let day = Math.floor(t / 1440) * 1440 - 1440; ; day += 1440) {
+    const opens = day + h.start, closes = opens + h.len;
+    if (closes <= t) continue;
+    const at = Math.max(opens, t);
+    if (gap < closes - at) return at + gap;
+    gap -= closes - at;
+  }
+}
+const advanceLocal = (local, gap, h = postingHours()) => minLocal(advMin(localMin(local), gap, h));
+function betweenLocal(a, b, h = postingHours()) {      // minutes of posting time from a to b
+  const ta = localMin(a), tb = localMin(b);
+  if (!h) return tb - ta;
+  let total = 0;
+  for (let day = Math.floor(ta / 1440) * 1440 - 1440; tb > ta; day += 1440) {
+    const opens = day + h.start, closes = opens + h.len;
+    if (opens >= tb) break;
+    if (closes > ta) total += Math.min(closes, tb) - Math.max(opens, ta);
+  }
+  return total;
+}
+const hoursLine = h => h ? ` Nights skipped: only ${esc(h.from)} to ${esc(h.to)}, your <a class="link" href="#/accounts">posting hours</a>.` : '';
 function heldBanner(held, all = false) {
   const n = held.length;
   return `<div class="notice warn held-banner" role="status">${icon('pause')}<span><b>${n} post${n === 1 ? '' : 's'} on hold</b>${
@@ -333,6 +370,7 @@ async function sendOn(kind, target, held, btn, redraw) {
     return `<ul class="hold-plats">${rows.map(([p, k]) => `<li>${pf(p)}<span>${k} post${k === 1 ? '' : 's'}</span></li>`).join('')}</ul>
       <p class="muted">Each one is uploaded again from the start. One whose clip file is gone stays failed.</p>`;
   })() : '';
+  const ph = postingHours(), nights = ph ? ` Nights skipped: only ${esc(ph.from)} to ${esc(ph.to)}.` : '';
   const pending = dialog(`<div class="modal-body resume-pick"><h2 id="modal-title">${verb} ${n} ${retry ? 'failed ' : ''}post${s}?</h2>
       ${why}
       <fieldset class="choices"><legend class="sr-only">How to send them on</legend>
@@ -340,29 +378,28 @@ async function sendOn(kind, target, held, btn, redraw) {
           <span><b>Keep their times</b><small>${late ? `${late} of their times ${late === 1 ? 'has' : 'have'} passed.`
             : `${n === 1 ? 'It goes' : 'They go'} out ${span(first, last)}.`}</small></span></label>
         ${retry ? `<label class="choice"><input type="radio" name="mode" value="every" ${late ? 'checked' : ''}>
-          <span><b>One every</b><small>In their order, this far apart, the first at the time below: <span id="rs-span"></span>.</small>
+          <span><b>One every</b><small>In their order, this far apart, the first at the time below: <span id="rs-span"></span>.${nights}</small>
             <span class="rt-every"><input class="input num" type="number" name="n" min="1" max="999" step="1" value="30"
               aria-label="How long between two posts"><select class="select" name="unit" aria-label="Minutes, hours or days">${
               SPREAD_UNITS.map(([u, l]) => `<option value="${u}">${l}</option>`).join('')}</select></span>
             <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>`
         : `<label class="choice"><input type="radio" name="mode" value="move" ${late ? 'checked' : ''}>
-          <span><b>Move them</b><small>The first goes at this time, the rest keep their gaps: <span id="rs-span"></span>.</small>
+          <span><b>Move them</b><small>The first goes at this time, the rest keep their gaps: <span id="rs-span"></span>.${nights}</small>
             <input class="input num" type="datetime-local" name="start" value="${soon}" min="${esc(S.now)}" aria-label="When the first goes"></span></label>`}
         <label class="choice"><input type="radio" name="mode" value="drafts">
           <span><b>Back to drafts</b><small>Pick new times on the Post page (under When).${retry ? '' : ' A video waiting on YouTube is removed.'}</small></span></label>
       </fieldset></div>
     <div class="modal-foot"><button type="button" class="btn" data-cancel>Go back</button>
       <button type="submit" class="btn btn-primary">${icon(retry ? 'rotate-ccw' : 'play', 16)}${verb}</button></div>`,
-    form => ({mode: form.mode.value, start: form.start.value,
-              every: retry ? Number(form.n.value) * Number(form.unit.value) : null}));
+    form => ({mode: form.mode.value, start: form.start.value, n: Number(form.n?.value), unit: Number(form.unit?.value)}));
   const startEl = $('#modal [name="start"]'), mid = retry ? 'every' : 'move';
-  const preview = () => {                             // where the first and the last go
-    const st = startEl.value || S.now;
+  const preview = () => {                             // where the first and the last go (0.19: inside the posting hours)
+    const st = startEl.value || S.now, h = postingHours(), t0 = advanceLocal(st, 0, h);
     if (retry) {                                      // 0.18: one every N, in their order
-      const gap = Number($('#modal [name="n"]').value) * Number($('#modal [name="unit"]').value);
-      $('#rs-span').innerHTML = gap > 0 ? span(st, addMin(st, gap * (n - 1))) : 'type how long between two posts';
+      const gap = Number($('#modal [name="n"]').value) * unitMin($('#modal [name="unit"]').value);
+      $('#rs-span').innerHTML = gap > 0 ? span(t0, advanceLocal(st, gap * (n - 1), h)) : 'type how long between two posts';
     } else {
-      $('#rs-span').innerHTML = first ? span(st, addMin(last, minutesBetween(first, st))) : span(st, st);
+      $('#rs-span').innerHTML = first ? span(t0, advanceLocal(st, betweenLocal(first, last, h), h)) : span(t0, t0);
     }
   };
   $$('#modal [name="start"], #modal [name="n"], #modal [name="unit"]').forEach(el =>
@@ -371,8 +408,10 @@ async function sendOn(kind, target, held, btn, redraw) {
   const pick = await pending;
   if (!pick) return;
   try {
+    const every = pick.mode === 'every', days = pick.unit === 1440;     // 0.19: the server counts a day
     const r = await busy(btn, () => api(retry ? '/retry' : '/resume', 'POST', {...target, mode: pick.mode,
-      start: pick.mode === mid ? pick.start : null, every: pick.mode === 'every' ? pick.every : null}));
+      start: pick.mode === mid ? pick.start : null, every: every && !days ? pick.n * pick.unit : null,
+      every_days: every && days ? pick.n : null}));
     await loadState();
     const done = retry ? r.retried : r.resumed;
     const msg = pick.mode === 'drafts' ? `${done} back in drafts.` : `${done} post${done === 1 ? '' : 's'} back in the Queue.`;
@@ -575,13 +614,14 @@ function whenClips() {                                 // the clips the times go
   return $$('#clips > .clip').filter(c => $$('.plat[data-state="draft"]', c).some(r => $('input[data-f="enabled"]', r)?.checked));
 }
 function whenGap(n) {                                   // minutes between two clips for the choice on screen (0: not set)
-  const v = spreadPick.mode === 'every' ? Number($('#ev-n')?.value) * Number($('#ev-unit')?.value)
-    : Number($('#sp-n')?.value) * Number($('#sp-unit')?.value) / (n || 1);
+  const v = spreadPick.mode === 'every' ? Number($('#ev-n')?.value) * unitMin($('#ev-unit')?.value)
+    : Number($('#sp-n')?.value) * unitMin($('#sp-unit')?.value) / (n || 1);
   return v > 0 ? v : 0;
 }
 function afterLast(lp) {                                // one gap after the last scheduled post, next whole minute
-  const gap = whenGap(whenClips().length) * 60000;
-  return new Date(Math.ceil((Date.parse(lp.when.slice(0, 16) + ':00Z') + gap) / 60000) * 60000).toISOString().slice(0, 16);
+  const h = postingHours();                             // (0.19: of posting time, and inside the posting hours)
+  const m = Math.ceil(advMin(localMin(lp.when), whenGap(whenClips().length), h) - 1e-6);
+  return minLocal(advMin(m, 0, h));
 }
 function whenSays() {                                   // what "Fill in times" will do, before it is pressed
   const el = $('#when-says');
@@ -600,6 +640,16 @@ function whenSays() {                                   // what "Fill in times" 
   if (spreadPick.mode === 'over' && gap < 1) { el.textContent = `${n} clips need at least ${n} minutes (one a minute at most).`; return; }
   const start = $('#sp-start').value, first = `#${no(clips[0])}`, last = `#${no(clips[n - 1])}`, span = gap * (n - 1);
   const every = `one every <b>${esc(fmtGap(gap * 60))}</b>`;
+  const h = postingHours();
+  if (h) {                                              // 0.19: the real first and last times, nights skipped
+    const base = start || S.now.slice(0, 16), t0 = advanceLocal(base, 0, h), tn = advanceLocal(base, span, h);
+    const a = !start && t0 === base ? `${first} when you press Schedule` : `${first} at <b>${esc(whenText(t0))}</b>`;
+    const whole = x => Math.round(x) >= 1 && Math.abs(x - Math.round(x)) < 1e-6, d = Math.round(gap / h.len), k = Math.round(h.len / gap);
+    const pace = whole(gap / h.len) ? `one every <b>${d === 1 ? 'day' : `${d} days`}</b>`         // a gap of whole posting days
+      : `${every} of posting hours${whole(h.len / gap) ? `, ${k} a day` : ''}`;
+    el.innerHTML = (n === 1 ? `${a}.` : `<b>${n}</b> clips, ${pace}: ${a}, ${last} at <b>${esc(whenText(tn))}</b>.`) + hoursLine(h);
+    return;
+  }
   if (n === 1) { el.innerHTML = start ? `${first} at <b>${esc(whenText(start))}</b>.` : `${first} goes when you press Schedule.`; return; }
   el.innerHTML = start
     ? `<b>${n}</b> clips, ${every}: ${first} at <b>${esc(whenText(start))}</b>, ${last} at <b>${esc(whenText(addMin(start, span)))}</b>.`
@@ -948,19 +998,20 @@ function wireWhen(bid, lp) {
       return;
     }
     const every = mode === 'every', nEl = $(every ? '#ev-n' : '#sp-n'), n = Number(nEl.value);
-    const unit = Number($(every ? '#ev-unit' : '#sp-unit').value);
+    const unit = Number($(every ? '#ev-unit' : '#sp-unit').value), days = unit === 1440;   // 0.19: the server counts a day
     if (!(n > 0)) {
       nEl.focus();
       return toast(every ? 'Type how long to wait between two clips.' : 'Type how long to spread the clips over.', 'bad');
     }
     try {
       const r = await busy(e.currentTarget, () => api(`/batch/${bid}/spread`, 'POST',
-        every ? {every: n * unit, start} : {minutes: n * unit, start}));
+        every ? (days ? {every_days: n, start} : {every: n * unit, start}) : (days ? {days: n, start} : {minutes: n * unit, start})));
       await batchPage(bid);
       const span = r.gap * Math.max(r.clips - 1, 0);
       toast(`${r.clips} clip${r.clips === 1 ? '' : 's'}, one every ${fmtGap(r.gap)}: ` +
             (r.first ? `the first at ${whenText(r.first)}` : 'the first when you press Schedule') +
             (r.clips > 1 ? (r.last ? `, the last at ${whenText(r.last)}.` : `, the last ${fmtGap(span)} later.`) : '.') +
+            (r.hours ? ` Only ${r.hours.from} to ${r.hours.to}, your posting hours.` : '') +
             ` Check the times, then press Schedule.${r.instagram && span > 3600
               ? ' Instagram posts need this computer on at their times.' : ''}`, 'ok', 12000);
       r.warnings.forEach(w => toast(w, 'bad', 20000));
@@ -1468,7 +1519,7 @@ function accRow(a, login) {
 
 async function accountsPage() {
   await loadState();
-  const s = S.settings;
+  const s = S.settings, ph = s.posting_hours || {on: false, from: '09:00', to: '21:00'};
   const list = p => S.accounts.filter(a => a.platform === p);
   const yt = list('youtube'), ig = list('instagram'), fb = list('facebook');
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(label ?? v)}</option>`;
@@ -1531,6 +1582,13 @@ async function accountsPage() {
           <div class="ctl"><input id="s-pd" class="input num" name="per_day" type="number" min="1" max="10" value="${s.per_day}"></div></div>
         <div class="set-row"><div><span class="label">Usual times</span><div class="desc">Where “Plan for me” puts each day's first clip.</div></div>
           <div class="ctl"><div class="times">${PLATS.map(p => `<label>${NAMES[p]}<input class="input num" type="time" name="time_${p}" value="${esc((s.times[p] || ['18:00'])[0])}"></label>`).join('')}</div></div></div>
+        <div class="set-row"><div><span class="label">Posting hours</span><div class="desc">PostKaro puts clips only between these
+          times, and skips the night. With 9:00 to 21:00, Spread over 3 days means three days of 12 hours, so 6 clips go
+          2 a day. The same for One every, Retry and Resume. Times you type yourself stay as you typed them.</div></div>
+          <div class="ctl"><div class="hours"><label class="switch"><input type="checkbox" name="ph_on" ${ph.on ? 'checked' : ''}
+              aria-label="Post only in my posting hours"><span class="track"></span>On</label>
+            <span class="hours-range"><label>From<input class="input num" type="time" name="ph_from" value="${esc(ph.from)}" required></label>
+            <label>To<input class="input num" type="time" name="ph_to" value="${esc(ph.to)}" required></label></span></div></div></div>
         <div class="set-row"><div><label class="label" for="s-mc">My channels</label><div class="desc">Videos from these channels get no copyright warning. One per line.</div></div>
           <div class="ctl"><textarea id="s-mc" class="textarea" name="my_channels" rows="3">${esc((s.my_channels || []).join('\n'))}</textarea></div></div>
         <div class="set-row"><div><label class="label" for="s-vis">YouTube visibility</label><div class="desc">Unlisted is handy for a quiet test.</div></div>
@@ -1603,6 +1661,7 @@ function wireAccounts() {
       youtube_notify_subscribers: f.get('youtube_notify_subscribers') === 'on',
       ...Object.fromEntries(PLATS.map(p => [p + '_full_video_line', f.get(p + '_full_video_line') === 'on'])), late: f.get('late'),
       ig_light: f.get('ig_light') === 'on',
+      posting_hours: {on: f.get('ph_on') === 'on', from: f.get('ph_from'), to: f.get('ph_to')},
     };
     try { await busy($('#sets-save'), () => api('/settings', 'PUT', body)); toast('Saved.', 'ok'); loadState(); }
     catch (err) { toast(err.message, 'bad'); }

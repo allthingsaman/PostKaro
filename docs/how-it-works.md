@@ -11,7 +11,8 @@ postkaro/
   kit.py                 reads post.json or a ClipKaro project folder into drafts
   studio.py              the Studio: asks ClipKaro to change one clip and make it again, follows the job
   stats.py               how live posts did: reads their numbers at 1, 3, 7, 28 days (a background thread)
-  planner.py             "Plan for me", "Spread over" and "One every" (spread, with every= since 0.17)
+  planner.py             "Plan for me", "Spread over" and "One every" (spread, with every= since 0.17);
+                         posting hours (0.19: hours, advance, between, series)
   rules.py               each platform's limits (errors block, warnings only show)
   db.py                  SQLite: batches, clips, posts, accounts, events (no secrets)
   vault.py               logins and app secrets: an encrypted file, its key in the OS password store
@@ -104,6 +105,19 @@ itself, at least 1 minute) and Plan for me (`POST /api/batch/{id}/plan`). Both s
 first, last, instagram, warnings}`. `whenSays()` writes what Fill in times will do from the page as it is (the
 ticked drafts, the gap, the start); the choice and its numbers are kept in `localStorage` `pk-when`, the start is
 not (a time passes). The pinned header keeps only the title, Hold and Schedule.
+
+**Posting hours** (0.19, settings `posting_hours: {on, from, to}`): the hours of the day PostKaro may put posts in.
+`planner.hours(s)` gives them as `Hours(start minute, length, zone)` or None when off. `planner.advance(t, gap, h)`
+moves a time on by `gap` of posting time (outside the hours it first moves to the next start; the clock stops while
+they are closed; the start is inside and the end is not), and `planner.between(a, b, h)` counts the posting time
+from a to b. Both work on the local clock of the owner's zone. `planner.series()` gives a row of times from these
+(the first is None, "go at Schedule", only when now is inside the hours), used by `spread()` and by
+`hold.every_times()` (Retry). `hold.new_times()` (Resume's Move) keeps the posting-time gaps. `day_times()` (Plan for
+me) adds no extra time outside the hours. The spread and retry APIs take `{days}` / `{every_days}` as well: a day is
+one stretch of posting hours (`planner.day_minutes`), 24 hours without them; spread answers `hours: {from, to}` or
+None. The page does the same arithmetic in `app.js` (`postingHours`, `advMin`, `advanceLocal`, `betweenLocal`) for
+the line under the When choices, After my last post, and the Resume and Retry window. `PUT /api/settings` refuses
+posting hours that are not two different times of day.
 
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.
