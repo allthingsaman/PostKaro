@@ -462,7 +462,7 @@ Under **Posting defaults** on the same page:
 | My channels | Videos from these channels get no copyright warning. One per line. |
 | YouTube visibility | Public, Unlisted or Private. Unlisted is handy for a quiet test. |
 | Made for kids | YouTube asks this for every video. |
-| YouTube category | The category YouTube files the Short under. |
+| YouTube category | The category YouTube files the Short under. With two or more channels, each channel can have its own (0.20), for example Gaming for a gaming channel; the others say "Same as default". Videos already on YouTube keep theirs: change those in YouTube Studio (Content, tick the videos, Edit, Category). |
 | Tell subscribers | Lets YouTube notify your subscribers about new Shorts. |
 | "Full video" line | One switch per platform (0.14). When the full video is on YouTube, new posts get a line about it: the link on YouTube and Facebook, the channel and the title on Instagram. |
 | Instagram, if this computer was off | **Ask me**, or **Post it when the computer is back on**. |

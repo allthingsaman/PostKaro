@@ -121,6 +121,15 @@ posting hours that are not two different times of day. A time typed by hand is n
 (0.19.1, `offHours()`): under a clip's time boxes (once, under the main box, when every platform shares the time),
 in Pick a new time, and in the Schedule window (one notice, and the times marked).
 
+**YouTube category** (0.20): `youtube_category` is the default, and `youtube_categories` maps a channel's
+`account_id` (its YouTube channel id, which stays the same on a reconnect) to its own category id; '' or a missing
+channel means the default. `settings.youtube_category(s, account_id)` gives the category, and `youtube.upload()`
+sends it as `categoryId` for the post's channel. `update()` keeps the category a video already has. `PUT
+/api/settings` keeps only digits or '' in the map, and refuses a default that is not a category id. The Accounts
+page (`catRow()`) shows one box per channel once two or more are connected (or one has its own); "Same as default"
+names the default and follows it when the default changes. YouTube's categories for India (`videoCategories.list`,
+regionCode IN, checked 19 Dec 2026) have no combined one; the game's name has no field in the API.
+
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.
 - `login=True`: the account is marked broken and the post fails with "reconnect".

@@ -105,6 +105,10 @@ Ask Claude only for what needs judgement: new clips, a new edit, new posting tex
   when needed.
 - **YouTube visibility → Unlisted** for a quiet test of a new setup; back to Public after.
 - **Tell subscribers** on or off as you like.
+- **YouTube category, per channel** (0.20): a gaming channel on **Gaming**, the rest on the default
+  (Entertainment fits most things). YouTube has one category per video, never two. Videos already up keep
+  theirs: change many at once in YouTube Studio (Content, tick them, Edit, Category). The game's name can only be
+  set in YouTube Studio.
 - **"Full video" line** (one switch per platform): new posts say where the full video is. YouTube and Facebook
   get the link, Instagram the channel and the title (links can't be tapped there). Videos added before 0.14:
   `python3 run.py full-video` once. A Short's **Related video** (a link viewers can tap) can only be set by hand in
