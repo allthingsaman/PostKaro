@@ -1278,6 +1278,23 @@ class TestServer(Base):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(planner.hours(settings.load()).length, 15 * 60)
 
+    def test_youtube_categories_setting_is_checked(self):
+        """0.20: a category for each YouTube channel: digits are kept, '' means the default, anything else is
+        dropped; a channel left out of a later save keeps its category; a default that is not a category is refused."""
+        self.c.cookies.set('pk', self.key)
+        r = self.c.put('/api/settings', json={'youtube_categories': {'UC1': '20', 'UC2': '', 'UC3': 'Gaming',
+                                                                     'UC4': True, 'UC5': None, 'UC6': 27}}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()['youtube_categories'], {'UC1': '20', 'UC2': '', 'UC6': '27'})
+        r = self.c.put('/api/settings', json={'youtube_categories': {'UC2': '23'}}, headers=self.h)
+        self.assertEqual(settings.load()['youtube_categories'], {'UC1': '20', 'UC2': '23', 'UC6': '27'})
+        r = self.c.put('/api/settings', json={'youtube_categories': 'Gaming'}, headers=self.h)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(settings.load()['youtube_categories'], {'UC1': '20', 'UC2': '23', 'UC6': '27'})
+        r = self.c.put('/api/settings', json={'youtube_category': 'Gaming'}, headers=self.h)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(settings.load()['youtube_category'], '24')
+
     def test_spread_counts_instagram_posts_of_other_videos(self):
         """Instagram's 100 a day counts the posts already on their way to the same account, from other videos too;
         posts to another account don't count."""
@@ -2123,6 +2140,45 @@ class TestYouTubeHold(unittest.TestCase):
         api = self.API({'privacyStatus': 'private'})                      # private, no time: nothing to change
         self.assertTrue(self.run_hold(api))
         self.assertEqual(api.sent, [])
+
+
+class TestYouTubeCategory(unittest.TestCase):
+    """0.20: each YouTube channel can have its own category; the others get the default."""
+
+    class API:
+        def __init__(self):
+            self.bodies = []
+
+        def videos(self):
+            return self
+
+        def insert(self, part, body, notifySubscribers, media_body):
+            from types import SimpleNamespace
+            self.bodies.append(body)
+            return SimpleNamespace(next_chunk=lambda num_retries=0: (None, {'id': 'V1'}))
+
+    def setUp(self):
+        reset_db()
+
+    def upload(self, channel):
+        from unittest import mock
+        from postkaro.platforms import youtube
+        api = self.API()
+        with mock.patch.object(youtube, '_build', return_value=api), mock.patch.object(youtube, '_creds'), \
+                mock.patch('googleapiclient.http.MediaFileUpload'):
+            youtube.YouTube().upload({'title': 'A clip', 'body': 'Words', 'when': None, 'clip': {'file': 'x.mp4'}},
+                                     {'account_id': channel}, lambda f: None)
+        return api.bodies[0]['snippet']['categoryId']
+
+    def test_each_channel_gets_its_own_category(self):
+        self.assertEqual(self.upload('UC-GAME'), '24')                     # nothing set: Entertainment, as before
+        settings.save({'youtube_categories': {'UC-GAME': '20', 'UC-FUN': ''}})
+        self.assertEqual(self.upload('UC-GAME'), '20')                     # its own: Gaming
+        self.assertEqual(self.upload('UC-FUN'), '24')                      # "Same as default"
+        self.assertEqual(self.upload('UC-OTHER'), '24')                    # not in the list: the default
+        settings.save({'youtube_category': '22'})
+        self.assertEqual((self.upload('UC-GAME'), self.upload('UC-FUN'), self.upload('UC-OTHER')), ('20', '22', '22'))
+        self.assertEqual(settings.youtube_category({}), '24')
 
 
 @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')

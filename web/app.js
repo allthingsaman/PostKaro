@@ -1543,6 +1543,25 @@ function accRow(a, login) {
   </div>`;
 }
 
+const catName = v => (CATEGORIES.find(([id]) => id === String(v)) || [null, 'Entertainment'])[1];
+
+// 0.20: the YouTube category, with one box per channel ("Same as default" or its own) once two or more channels are
+// connected, or when the one channel already has its own
+function catRow(s, yt, opt) {
+  const own = s.youtube_categories || {};
+  const def = `<select id="s-cat" class="select" name="youtube_category">${CATEGORIES.map(([v, n]) => opt(v, s.youtube_category, n)).join('')}</select>`;
+  if (yt.length < 2 && !yt.some(a => own[a.account_id])) {
+    return `<div class="set-row"><div><label class="label" for="s-cat">YouTube category</label></div>
+          <div class="ctl">${def}</div></div>`;
+  }
+  return `<div class="set-row"><div><span class="label">YouTube category</span><div class="desc">Each channel can have its
+          own, for example Gaming for a gaming channel. The others use the default.</div></div>
+          <div class="ctl"><div class="cats"><label for="s-cat">Default${def}</label>
+            ${yt.map((a, i) => `<label for="s-cat-${i}">${esc(a.name)}<select id="s-cat-${i}" class="select" data-ytcat="${esc(a.account_id)}">
+              <option value="" data-same ${own[a.account_id] ? '' : 'selected'}>Same as default (${esc(catName(s.youtube_category))})</option>
+              ${CATEGORIES.map(([v, n]) => opt(v, own[a.account_id] || '-', n)).join('')}</select></label>`).join('')}</div></div></div>`;
+}
+
 async function accountsPage() {
   await loadState();
   const s = S.settings, ph = s.posting_hours || {on: false, from: '09:00', to: '21:00'};
@@ -1621,8 +1640,7 @@ async function accountsPage() {
           <div class="ctl"><select id="s-vis" class="select" name="youtube_visibility">${['public', 'unlisted', 'private'].map(v => opt(v, s.youtube_visibility, v[0].toUpperCase() + v.slice(1))).join('')}</select></div></div>
         <div class="set-row"><div><label class="label" for="s-kids">Made for kids</label><div class="desc">YouTube asks this for every video.</div></div>
           <div class="ctl"><select id="s-kids" class="select" name="youtube_made_for_kids">${opt('false', String(!!s.youtube_made_for_kids), 'No')}${opt('true', String(!!s.youtube_made_for_kids), 'Yes')}</select></div></div>
-        <div class="set-row"><div><label class="label" for="s-cat">YouTube category</label></div>
-          <div class="ctl"><select id="s-cat" class="select" name="youtube_category">${CATEGORIES.map(([v, n]) => opt(v, s.youtube_category, n)).join('')}</select></div></div>
+        ${catRow(s, yt, opt)}
         <div class="set-row"><div><span class="label">Tell subscribers</span><div class="desc">YouTube notifies subscribers about new Shorts.</div></div>
           <div class="ctl"><label class="switch"><input type="checkbox" name="youtube_notify_subscribers" ${s.youtube_notify_subscribers ? 'checked' : ''} aria-label="Tell subscribers"><span class="track"></span></label></div></div>
         <div class="set-row"><div><span class="label">“Full video” line</span><div class="desc">When the full video is on YouTube, new posts get a line about it, above the hashtags: the link on YouTube (in the description) and Facebook, the channel and the video's title on Instagram, where links can't be tapped.</div></div>
@@ -1675,6 +1693,7 @@ function wireAccounts() {
     try { await navigator.clipboard.writeText($('#redir').textContent); toast('Copied.', 'ok'); }
     catch { getSelection().selectAllChildren($('#redir')); toast('Selected: press Ctrl+C to copy.'); }
   };
+  $('#s-cat').onchange = e => $$('[data-same]').forEach(o => { o.textContent = `Same as default (${catName(e.target.value)})`; });
   $('#sets').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -1684,6 +1703,7 @@ function wireAccounts() {
       my_channels: f.get('my_channels').split('\n').map(x => x.trim()).filter(Boolean),
       youtube_made_for_kids: f.get('youtube_made_for_kids') === 'true',
       youtube_visibility: f.get('youtube_visibility'), youtube_category: f.get('youtube_category'),
+      ...($$('[data-ytcat]').length ? {youtube_categories: Object.fromEntries($$('[data-ytcat]').map(x => [x.dataset.ytcat, x.value]))} : {}),
       youtube_notify_subscribers: f.get('youtube_notify_subscribers') === 'on',
       ...Object.fromEntries(PLATS.map(p => [p + '_full_video_line', f.get(p + '_full_video_line') === 'on'])), late: f.get('late'),
       ig_light: f.get('ig_light') === 'on',

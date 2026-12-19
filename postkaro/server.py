@@ -738,6 +738,12 @@ def save_settings(request, body):
             raise ApiError('Posting hours need an end time that differs from the start.')
         body = {**body, 'posting_hours': {'on': bool(ph.get('on')), 'from': f'{a // 60:02d}:{a % 60:02d}',
                                           'to': f'{b // 60:02d}:{b % 60:02d}'}}
+    if 'youtube_categories' in body:                # 0.20: channel id -> category id ('' = the default)
+        cats = body['youtube_categories'] if isinstance(body['youtube_categories'], dict) else {}
+        body = {**body, 'youtube_categories': {str(k): str(v) for k, v in cats.items()
+                                               if k and isinstance(v, (str, int)) and (v == '' or str(v).isdigit())}}
+    if 'youtube_category' in body and not str(body['youtube_category'] or '').isdigit():
+        raise ApiError('Pick a YouTube category from the list.')
     s = settings.save(body)
     try:
         settings.to_local(db.now(), s)

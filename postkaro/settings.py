@@ -21,6 +21,9 @@ DEFAULTS = {
     'youtube_made_for_kids': False,
     'youtube_notify_subscribers': True,
     'youtube_category': '24',        # Entertainment. 22 = People & Blogs, 27 = Education, 20 = Gaming
+    # 0.20: a category for each YouTube channel: channel id (the account's account_id) -> category id; a channel
+    # missing here, or set to '' ("Same as default" on the Accounts page), gets youtube_category
+    'youtube_categories': {},
     'youtube_visibility': 'public',  # public / unlisted / private
     # 0.14: a "Full video" line on new posts when the full video is on YouTube (kit.full_video_line)
     'youtube_full_video_line': True,    # in the description: the link
@@ -67,6 +70,12 @@ def save(new):
         tmp.write_text(json.dumps(s, indent=1, ensure_ascii=False), encoding='utf-8')
         os.replace(tmp, path)
         return s
+
+
+def youtube_category(s, account_id=None):
+    """The category a YouTube upload gets (0.20): its channel's own, else the default, else Entertainment."""
+    own = (s.get('youtube_categories') or {}).get(account_id or '')
+    return str(own or s.get('youtube_category') or '24')
 
 
 def tz(s=None):

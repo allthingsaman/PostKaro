@@ -242,7 +242,8 @@ class YouTube(Platform):
         else:
             status['privacyStatus'] = vis
         body = {'snippet': {'title': post['title'], 'description': post['body'] or '',
-                            'categoryId': str(s.get('youtube_category') or '24')}, 'status': status}
+                            'categoryId': settings.youtube_category(s, (account or {}).get('account_id'))},
+                'status': status}
         tags = _facts(post).get('youtube_tags')
         if tags:                                        # 0.11: a long video's tags (EditKaro)
             body['snippet']['tags'] = tags

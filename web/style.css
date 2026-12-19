@@ -560,6 +560,9 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .set-row .ctl .hours-range label { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); }
 .set-row .ctl .hours .input { padding: 0 var(--space-xs); }
 .set-row .ctl .hours .switch { align-self: center; }
+.set-row .ctl .cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-xs); width: 100%; }
+.set-row .ctl .cats label { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
+.set-row .ctl .cats label:first-child { color: var(--color-ink); font-weight: 500; }
 .set-foot { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-xs); padding: var(--space-md) 0; background: var(--color-paper); }
 
 /* ---------- dialog and toasts ---------- */
@@ -737,7 +740,7 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
   .bb-when .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .bb-when .seg button { padding: 0 var(--space-xs); }
   .when-foot > .btn { flex: 1 1 100%; }
-  .set-row .ctl .times { grid-template-columns: minmax(0, 1fr); }
+  .set-row .ctl .times, .set-row .ctl .cats { grid-template-columns: minmax(0, 1fr); }
   .acc { grid-template-columns: 36px auto minmax(0, 1fr); grid-template-areas: "av who who" ". st chk" ". acts acts"; column-gap: var(--space-sm); row-gap: var(--space-xs); }
   .acc .avatar { grid-area: av; }
   .acc .who { grid-area: who; }
