@@ -117,7 +117,9 @@ me) adds no extra time outside the hours. The spread and retry APIs take `{days}
 one stretch of posting hours (`planner.day_minutes`), 24 hours without them; spread answers `hours: {from, to}` or
 None. The page does the same arithmetic in `app.js` (`postingHours`, `advMin`, `advanceLocal`, `betweenLocal`) for
 the line under the When choices, After my last post, and the Resume and Retry window. `PUT /api/settings` refuses
-posting hours that are not two different times of day.
+posting hours that are not two different times of day. A time typed by hand is never moved: the page only warns
+(0.19.1, `offHours()`): under a clip's time boxes (once, under the main box, when every platform shares the time),
+in Pick a new time, and in the Schedule window (one notice, and the times marked).
 
 **Errors** come back from the plug-ins as `PlatformError`:
 - `retry=True`: tried again after 1, 5 and 15 minutes, then the post fails.

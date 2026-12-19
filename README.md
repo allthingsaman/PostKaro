@@ -272,6 +272,11 @@ Retry's **One every** and Resume's **Move them** stay inside the posting hours t
 extra time outside them. Times you type yourself, and your usual times, stay as you typed them. The line under
 the choices always shows the real first and last times before you press anything.
 
+A time you pick yourself outside the posting hours (in a clip's time box, or in **Pick a new time** for a missed
+post) keeps its time: you chose it, so it goes then. PostKaro only warns you: under the box it says "Outside your
+posting hours (9:00 to 21:00), but it goes at this time", and the Schedule window names those clips and marks
+their times. **Catch up** on the Queue, Post now, and posts with no time go at once, at any hour (0.19.1).
+
 ## Looking at a clip
 
 - **Preview** opens the clip on a big screen. Use the arrow keys (or the buttons) for the previous and

@@ -84,8 +84,11 @@ function fromNow(local) {                 // a rough "goes live in …", on this
 function whenHint(state, when) {
   if (['live', 'cancelled', 'failed'].includes(state)) return {text: '', late: false};
   if (!when) return {text: state === 'draft' ? 'No time: goes live as soon as you press Schedule' : '', late: false};
-  return fromNow(when);
+  const h = fromNow(when);
+  return {...h, off: !h.late && offHours(when)};
 }
+// a hint's inside: the text, then the posting-hours warning when the time is outside them (0.19.1)
+const hintInner = h => esc(h.text) + (h.off ? offHoursHTML() : '');
 function dayLabelUtc(iso) {               // a UTC timestamp -> Today / Wed 12 Nov (this computer's clock)
   const d = new Date(iso);
   return dayLabel(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T00:00`);
@@ -224,11 +227,17 @@ function confirmDialog({title, body, ok = 'Confirm', danger = false}) {
     .then(r => r === true);
 }
 function timeDialog({title, body, value}) {
-  return dialog(`<div class="modal-body"><h2 id="modal-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ''}
+  const done = dialog(`<div class="modal-body"><h2 id="modal-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ''}
       <label class="field"><span class="field-label">Date and time (${esc(S.settings.timezone)})</span>
-      <input class="input num" type="datetime-local" name="when" required value="${esc(value || '')}" autofocus></label></div>
+      <input class="input num" type="datetime-local" name="when" required value="${esc(value || '')}" autofocus
+        aria-describedby="when-off"></label><p class="time-off" id="when-off" aria-live="polite"></p></div>
     <div class="modal-foot"><button type="button" class="btn" data-cancel>Cancel</button>
     <button type="submit" class="btn btn-primary">Schedule</button></div>`, form => form.when.value);
+  const box = $('#modal input[name="when"]'), line = $('#when-off');      // 0.19.1: outside the posting hours?
+  const show = () => { line.innerHTML = offHours(box.value) ? offHoursHTML() : ''; };
+  box.addEventListener('input', show);
+  show();
+  return done;
 }
 
 // 0.18: a post kept back by its account's limit (YouTube's daily uploads, Meta's guard): it waits, it hasn't failed
@@ -314,6 +323,13 @@ function betweenLocal(a, b, h = postingHours()) {      // minutes of posting tim
   return total;
 }
 const hoursLine = h => h ? ` Nights skipped: only ${esc(h.from)} to ${esc(h.to)}, your <a class="link" href="#/accounts">posting hours</a>.` : '';
+// 0.19.1: a time picked by hand outside the posting hours keeps its time (the person chose it); the page only warns
+function offHours(local, h = postingHours()) {
+  if (!h || !local) return false;
+  return ((localMin(local) % 1440 - h.start) % 1440 + 1440) % 1440 >= h.len;
+}
+const offHoursText = (h = postingHours()) => `Outside your posting hours (${h.from} to ${h.to}), but it goes at this time.`;
+const offHoursHTML = (h = postingHours()) => `<span class="off-hours">${icon('triangle-alert', 14)}<span>${esc(offHoursText(h))}</span></span>`;
 function heldBanner(held, all = false) {
   const n = held.length;
   return `<div class="notice warn held-banner" role="status">${icon('pause')}<span><b>${n} post${n === 1 ? '' : 's'} on hold</b>${
@@ -862,7 +878,7 @@ function postHTML(p) {
           <input type="hidden" data-f="when" value="${esc(p.when)}">`         /* 0.18: no empty date box on a live post */
           : `<label class="sr-only" for="w${p.id}">When to post on ${NAMES[p.platform]}</label>
           <input id="w${p.id}" class="input num" type="datetime-local" data-f="when" value="${esc(p.when)}" ${ro}>
-          <span class="hint${whenHint(p.state, p.when).late ? ' late' : ''}">${esc(whenHint(p.state, p.when).text)}</span>`}</div>
+          ${(h => `<span class="hint${h.late ? ' late' : ''}">${hintInner(h)}</span>`)(whenHint(p.state, p.when))}`}</div>
         <div class="plat-actions">${actionButtons(p)}</div>
       </div>
       <ul class="msgs">${msgsHTML(p)}</ul>
@@ -1068,7 +1084,8 @@ function schedPosts(rows) {
   });
 }
 function schedConfirmHTML(posts, auto) {
-  const n = posts.length, nums = xs => xs.map(x => `#${x.no}`).join(', ');
+  const n = posts.length, clipNos = xs => [...new Set(xs.map(x => x.no))].sort((a, b) => a - b);
+  const nums = xs => clipNos(xs).map(no => `#${no}`).join(', ');      // a clip once, also with several platforms
   // when
   const times = [...new Set(posts.map(x => x.when).filter(Boolean))].sort();
   const noTime = posts.filter(x => !x.when).length, late = posts.filter(x => x.when && fromNow(x.when).late);
@@ -1085,8 +1102,13 @@ function schedConfirmHTML(posts, auto) {
   ].filter(Boolean).map(s => `<p>${s}</p>`).join('');
   // where, and what looks wrong
   const warns = [];
-  if (late.length) warns.push(`${nums(late)} ${late.length === 1 ? 'has a time that has' : 'have times that have'} passed: PostKaro skips ${
-    late.length === 1 ? 'it' : 'them'}. Pick a later time, or clear it to post at once.`);
+  if (late.length) warns.push(`${nums(late)} ${clipNos(late).length === 1 ? 'has a time that has' : 'have times that have'} passed: PostKaro skips ${
+    clipNos(late).length === 1 ? 'it' : 'them'}. Pick a later time, or clear it to post at once.`);
+  // 0.19.1: times outside the posting hours (no time: it goes now) stay as picked; the window says so once
+  const ph = postingHours(), isOff = x => !!ph && !(x.when && fromNow(x.when).late) && offHours(x.when || S.now, ph);
+  const off = posts.filter(isOff), one = clipNos(off).length === 1;
+  if (off.length) warns.push(`${nums(off)} ${one ? 'goes' : 'go'} outside your posting hours (${esc(ph.from)} to ${esc(ph.to)}). ${
+    one ? 'It keeps the time' : 'They keep the times'} you picked.`);
   const where = PLATS.map(p => {
     const ps = posts.filter(x => x.plat === p);
     if (!ps.length) return '';
@@ -1114,7 +1136,8 @@ function schedConfirmHTML(posts, auto) {
   posts.forEach(x => { const k = `${x.when}|${x.no}`; lines.set(k, [...(lines.get(k) || []), x]); });
   const list = [...lines.values()].sort((a, b) => a[0].when.localeCompare(b[0].when) || a[0].no - b[0].no).map(xs => {
     const m = p => auto && auto[p];
-    return `<li><span class="sched-when">${esc(whenText(xs[0].when))}</span><span class="sched-clip">#${xs[0].no} ${esc(cut(xs[0].title, 44))}</span>
+    return `<li><span class="sched-when">${isOff(xs[0]) ? `<span class="sched-odd" title="${esc(offHoursText(ph))}">${
+      esc(whenText(xs[0].when))}</span>` : esc(whenText(xs[0].when))}</span><span class="sched-clip">#${xs[0].no} ${esc(cut(xs[0].title, 44))}</span>
       <span class="sched-to">${xs.map(x => `<span class="sched-dest ${m(x.plat) && x.id !== m(x.plat) ? 'sched-odd' : ''}" title="${NAMES[x.plat]}">${
         `<span class="pf ${x.plat}">${icon(x.plat, 13)}</span>`}<span class="sr-only">${NAMES[x.plat]}: </span>${esc(x.name)}</span>`).join('')}</span></li>`;
   }).join('');
@@ -1191,23 +1214,26 @@ async function refreshStates(bid) {
   refreshHints();
 }
 
-// "Goes live in about 5 hours" under every time, and the clip's main time kept in step with its boxes
+// "Goes live in about 5 hours" under every time, and the clip's main time kept in step with its boxes. The posting-
+// hours warning (0.19.1) shows once per time: under the main box when every platform shares it, else under each box
 function refreshHints() {
-  for (const row of $$('#clips .plat')) {
-    const hint = $('.when .hint', row), input = $('[data-f="when"]', row);
-    if (!hint || !input) continue;
-    const h = whenHint(row.dataset.state, input.value);
-    hint.textContent = h.text;
-    hint.classList.toggle('late', h.late);
-  }
+  const covered = new Set();                               // platform rows whose time the main box already shows
   for (const main of $$('#clips [data-clip-when]')) {
     const clipEl = main.closest('.clip');
     const ticked = $$('.plat[data-state="draft"]', clipEl).filter(r => $('input[data-f="enabled"]', r)?.checked);
     const times = [...new Set(ticked.map(r => $('[data-f="when"]', r).value))];
     if (document.activeElement !== main) main.value = times.length === 1 ? times[0] : '';
     const h = times.length > 1 ? {text: 'Each platform has its own time below', late: false} : whenHint('draft', times[0] || '');
+    if (times.length === 1) ticked.forEach(r => covered.add(r));
     const hint = $('.clip-when .hint', clipEl);
-    hint.textContent = h.text;
+    hint.innerHTML = hintInner(h);
+    hint.classList.toggle('late', h.late);
+  }
+  for (const row of $$('#clips .plat')) {
+    const hint = $('.when .hint', row), input = $('[data-f="when"]', row);
+    if (!hint || !input) continue;
+    const h = whenHint(row.dataset.state, input.value);
+    hint.innerHTML = hintInner(covered.has(row) ? {...h, off: false} : h);
     hint.classList.toggle('late', h.late);
   }
 }

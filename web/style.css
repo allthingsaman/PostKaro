@@ -407,6 +407,12 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .when .hint { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
 .when .hint:empty { display: none; }
 .when .hint.late, .clip-when .hint.late { color: var(--color-error); }
+/* 0.19.1: a time outside the posting hours: it keeps its time, the box only warns */
+.off-hours { display: flex; align-items: flex-start; gap: var(--space-xs); margin-top: var(--space-3xs); color: var(--color-ink); }
+.off-hours .ic { margin-top: var(--space-3xs); background: var(--color-warn); padding: 1px; }
+.time-off { margin: var(--space-xs) 0 0; font-size: var(--text-sm); }
+.time-off:empty { display: none; }
+.sched-when .sched-odd { padding: 0; box-shadow: 0 0 0 2px var(--color-warn); }   /* stays on one line */
 .plat-actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
 .plat-actions:empty { display: none; }
 .disclose { font-size: var(--text-sm); color: var(--color-muted); }
