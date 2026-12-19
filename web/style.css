@@ -560,6 +560,11 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .set-row .ctl .hours-range label { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); }
 .set-row .ctl .hours .input { padding: 0 var(--space-xs); }
 .set-row .ctl .hours .switch { align-self: center; }
+/* 0.20.1: the posting hours in words under the boxes; a short day is marked */
+.set-row .ctl .ph-note { flex: 1 0 100%; display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0;
+  font-size: var(--text-sm); color: var(--color-ink-2); max-width: 52ch; }
+.set-row .ctl .ph-note.warn { color: var(--color-ink); }
+.set-row .ctl .ph-note .ic { margin-top: var(--space-3xs); background: var(--color-warn); padding: 1px; }
 .set-row .ctl .cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-xs); width: 100%; }
 .set-row .ctl .cats label { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
 .set-row .ctl .cats label:first-child { color: var(--color-ink); font-weight: 500; }

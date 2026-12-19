@@ -277,6 +277,12 @@ post) keeps its time: you chose it, so it goes then. PostKaro only warns you: un
 posting hours (9:00 to 21:00), but it goes at this time", and the Schedule window names those clips and marks
 their times. **Catch up** on the Queue, Post now, and posts with no time go at once, at any hour (0.19.1).
 
+Under the From and To boxes, a line says the hours in words, with how many hours a day that is, and changes as you
+change the boxes: "Posts go only from 8:00 AM to 12:00 midnight: 16 hours a day. Nothing goes from 12:00 midnight to
+8:00 AM." A day shorter than 8 hours is marked, and a To of 12:00 PM adds "If you meant midnight, set To to 12:00 AM
+(12:00 PM is noon)". Saving new hours says them once more, and that posts already scheduled keep their times: to
+move those into the new hours, press **Hold**, then **Resume** and pick **Move them** (0.20.1).
+
 ## Looking at a clip
 
 - **Preview** opens the clip on a big screen. Use the arrow keys (or the buttons) for the previous and

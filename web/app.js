@@ -1562,6 +1562,31 @@ function catRow(s, yt, opt) {
               ${CATEGORIES.map(([v, n]) => opt(v, own[a.account_id] || '-', n)).join('')}</select></label>`).join('')}</div></div></div>`;
 }
 
+// 0.20.1: the posting hours in plain words under the boxes, with the hours a day, so a To of 12:00 PM (noon) is not
+// taken for midnight; a short day is marked. Same rule as postingHours(): from the start, up to but not the end
+const clock12 = t => {
+  const [h, m] = String(t).split(':').map(Number);
+  if (!m && h === 0) return '12:00 midnight';
+  if (!m && h === 12) return '12:00 noon';
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
+function hoursNote(ph) {
+  if (!ph.on) return {text: 'Off: posts can go at any hour, day and night.'};
+  const min = x => { const [a, b] = String(x || '').split(':').map(Number); return a * 60 + b; };
+  const len = ((min(ph.to) - min(ph.from)) % 1440 + 1440) % 1440;
+  if (!Number.isFinite(len) || !len) return {text: 'From and To must be two different times.', warn: true};
+  const h = Math.floor(len / 60), m = len % 60;
+  const span = [h && `${h} hour${h === 1 ? '' : 's'}`, m && `${m} minute${m === 1 ? '' : 's'}`].filter(Boolean).join(' ');
+  const next = (a, b) => min(b) < min(a) && min(b) ? ' the next day' : '';      // a stretch that runs past midnight
+  let text = `Posts go only from ${clock12(ph.from)} to ${clock12(ph.to)}${next(ph.from, ph.to)}: ${span} a day. `
+           + `Nothing goes from ${clock12(ph.to)} to ${clock12(ph.from)}${next(ph.to, ph.from)}.`;
+  const short = len < 8 * 60;
+  if (short) text += ph.to === '12:00' ? ` That is only ${span}. If you meant midnight, set To to 12:00 AM (12:00 PM is noon).`
+                                       : ` That is only ${span}: check these are the times you meant.`;
+  return {text, warn: short};
+}
+const hoursNoteHTML = n => `${n.warn ? icon('triangle-alert', 14) : ''}<span>${esc(n.text)}</span>`;
+
 async function accountsPage() {
   await loadState();
   const s = S.settings, ph = s.posting_hours || {on: false, from: '09:00', to: '21:00'};
@@ -1633,7 +1658,8 @@ async function accountsPage() {
           <div class="ctl"><div class="hours"><label class="switch"><input type="checkbox" name="ph_on" ${ph.on ? 'checked' : ''}
               aria-label="Post only in my posting hours"><span class="track"></span>On</label>
             <span class="hours-range"><label>From<input class="input num" type="time" name="ph_from" value="${esc(ph.from)}" required></label>
-            <label>To<input class="input num" type="time" name="ph_to" value="${esc(ph.to)}" required></label></span></div></div></div>
+            <label>To<input class="input num" type="time" name="ph_to" value="${esc(ph.to)}" required></label></span>
+            <p id="ph-note" class="ph-note ${hoursNote(ph).warn ? 'warn' : ''}" aria-live="polite">${hoursNoteHTML(hoursNote(ph))}</p></div></div></div>
         <div class="set-row"><div><label class="label" for="s-mc">My channels</label><div class="desc">Videos from these channels get no copyright warning. One per line.</div></div>
           <div class="ctl"><textarea id="s-mc" class="textarea" name="my_channels" rows="3">${esc((s.my_channels || []).join('\n'))}</textarea></div></div>
         <div class="set-row"><div><label class="label" for="s-vis">YouTube visibility</label><div class="desc">Unlisted is handy for a quiet test.</div></div>
@@ -1694,7 +1720,14 @@ function wireAccounts() {
     catch { getSelection().selectAllChildren($('#redir')); toast('Selected: press Ctrl+C to copy.'); }
   };
   $('#s-cat').onchange = e => $$('[data-same]').forEach(o => { o.textContent = `Same as default (${catName(e.target.value)})`; });
-  $('#sets').onsubmit = async e => {
+  const sets = $('#sets');
+  const phNow = () => ({on: sets.ph_on.checked, from: sets.ph_from.value, to: sets.ph_to.value});
+  ['ph_on', 'ph_from', 'ph_to'].forEach(name => sets[name].addEventListener('input', () => {
+    const note = hoursNote(phNow());
+    $('#ph-note').classList.toggle('warn', !!note.warn);
+    $('#ph-note').innerHTML = hoursNoteHTML(note);
+  }));
+  sets.onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
     const body = {
@@ -1709,8 +1742,16 @@ function wireAccounts() {
       ig_light: f.get('ig_light') === 'on',
       posting_hours: {on: f.get('ph_on') === 'on', from: f.get('ph_from'), to: f.get('ph_to')},
     };
-    try { await busy($('#sets-save'), () => api('/settings', 'PUT', body)); toast('Saved.', 'ok'); loadState(); }
-    catch (err) { toast(err.message, 'bad'); }
+    // 0.20.1: when the posting hours change, the toast says them in words, and that posts already scheduled stay put
+    const was = S.settings.posting_hours || {}, ph = body.posting_hours;
+    const moved = !!was.on !== ph.on || (ph.on && (was.from !== ph.from || was.to !== ph.to));
+    try {
+      await busy($('#sets-save'), () => api('/settings', 'PUT', body));
+      if (moved) toast(`Saved. ${hoursNote(ph).text}${ph.on ? ' Posts already scheduled keep their times: to move them, '
+                       + 'press Hold, then Resume and pick Move them.' : ''}`, 'ok', 15000);
+      else toast('Saved.', 'ok');
+      loadState();
+    } catch (err) { toast(err.message, 'bad'); }
   };
 }
 

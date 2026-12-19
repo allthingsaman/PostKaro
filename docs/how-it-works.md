@@ -119,7 +119,10 @@ None. The page does the same arithmetic in `app.js` (`postingHours`, `advMin`, `
 the line under the When choices, After my last post, and the Resume and Retry window. `PUT /api/settings` refuses
 posting hours that are not two different times of day. A time typed by hand is never moved: the page only warns
 (0.19.1, `offHours()`): under a clip's time boxes (once, under the main box, when every platform shares the time),
-in Pick a new time, and in the Schedule window (one notice, and the times marked).
+in Pick a new time, and in the Schedule window (one notice, and the times marked). On the Accounts page (0.20.1),
+`hoursNote()` writes the hours in words under the boxes as they change (`clock12()`: 12:00 noon and 12:00 midnight
+said in words), with the hours a day; under 8 hours it is marked, and a To of 12:00 adds the noon hint. Saving
+changed hours shows that line again in the toast, with how to move posts already scheduled (Hold, then Resume, Move).
 
 **YouTube category** (0.20): `youtube_category` is the default, and `youtube_categories` maps a channel's
 `account_id` (its YouTube channel id, which stays the same on a reconnect) to its own category id; '' or a missing

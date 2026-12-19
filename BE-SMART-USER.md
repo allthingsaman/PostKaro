@@ -138,6 +138,9 @@ ClipKaro). Give PostKaro the extra permissions the Posted page asks for once: mo
 - **Don't move or delete a clip's file before its posts are live**: PostKaro uploads from that file ("The clip's
   video file is gone"). Clean up in ClipKaro or EditKaro after posting.
 - **Don't press Schedule twice**: once is enough; the Queue shows what's waiting.
+- **Don't schedule before your posting hours are set** (0.20.1): posts already scheduled keep their times. Read the
+  line under the From and To boxes: midnight is **12:00 AM**, and 12:00 PM is noon. Scheduled too early? Press
+  **Hold**, then **Resume** and pick **Move them**: the clips move into the new hours.
 - **Don't cancel and schedule again just to pause posts**: press **Hold**, then **Resume…** (0.15). It keeps every
   post's text and account, and the order of the clips.
 - **Don't edit an uploaded Instagram post's text at the last minute** unless needed: Instagram can't change it, so
