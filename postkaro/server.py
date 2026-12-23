@@ -185,7 +185,7 @@ def batch_view(bid):
         out.append(cv)
     auto = kit.auto_accounts(b['kit'], b['channel'], b['source_url'])      # 0.13: the accounts named like its brand / channel
     return {**{k: b[k] for k in ('id', 'project', 'title', 'channel', 'source_url')},
-            'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post(),
+            'own': kit.is_own(b, s), 'clips': out, 'last_post': last_post(), 'last_posts': last_posts(),
             'studio': studio.clipkaro_of(b) is not None,
             'auto': auto and {'by': auto['by'], 'word': auto['word'],
                               **{p: auto[p] and auto[p]['account_id'] for p in settings.NAMES}}}
@@ -435,8 +435,22 @@ def instagram_day_warnings(rows, times, now):
     return out
 
 
+def last_posts():
+    """0.20.2: {YouTube channel id: its latest YouTube post still on its way, from any video}, so a new spread can
+    start after the last one on the channel its clips go to (another channel's posts don't count). A post with no
+    channel of its own goes to the default one, as in db.post_account. A channel with nothing scheduled isn't in it."""
+    default = (db.active_account('youtube') or {}).get('account_id')
+    rows = db.rows(f"SELECT COALESCE(NULLIF(p.account, ''), ?) goes_to, MAX(p.when_utc) when_utc, c.no, b.title, b.project "
+                   "FROM posts p JOIN clips c ON c.id=p.clip_id JOIN batches b ON b.id=c.batch_id "
+                   f"WHERE p.platform='youtube' AND p.state IN ({','.join('?' * len(db.ACTIVE))}) AND p.when_utc > ? "
+                   "GROUP BY goes_to", (default, *db.ACTIVE, db.iso(db.now())))
+    return {r['goes_to']: {'when': settings.to_local(db.parse(r['when_utc'])), 'no': r['no'],
+                           'video': r['title'] or r['project']} for r in rows if r['goes_to']}
+
+
 def last_post():
-    """The latest post still on its way (any video), so a new spread can start after it."""
+    """The latest post still on its way (any video, any account): what the page starts after when no YouTube channel
+    is connected (see last_posts)."""
     p = db.one(f"SELECT p.when_utc, p.platform, c.no, b.title, b.project FROM posts p JOIN clips c ON c.id=p.clip_id "
                f"JOIN batches b ON b.id=c.batch_id WHERE p.state IN ({','.join('?' * len(db.ACTIVE))}) AND p.when_utc > ? "
                "ORDER BY p.when_utc DESC LIMIT 1", (*db.ACTIVE, db.iso(db.now())))

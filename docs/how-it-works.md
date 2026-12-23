@@ -103,8 +103,18 @@ count and Preview read every clip from the page.
 (`POST /api/batch/{id}/spread {minutes, start}`: the time divided by the clips), One every (`{every, start}`: the gap
 itself, at least 1 minute) and Plan for me (`POST /api/batch/{id}/plan`). Both spread forms answer `{clips, gap,
 first, last, instagram, warnings}`. `whenSays()` writes what Fill in times will do from the page as it is (the
-ticked drafts, the gap, the start); the choice and its numbers are kept in `localStorage` `pk-when`, the start is
+ticked drafts, the gap, the start), since 0.20.2 as a few labelled facts (`whenFacts()`: first, last, between clips,
+posting hours); the choice and its numbers are kept in `localStorage` `pk-when`, the start is
 not (a time passes). The pinned header keeps only the title, Hold and Schedule.
+
+**After my last post** (0.20.2) goes by the YouTube channel. `GET /api/batch/{id}` answers `last_posts`: for each
+YouTube channel id, its latest YouTube post still on its way, from any video (`server.last_posts()`; a post without
+its own channel counts for the default one; a channel with nothing scheduled is left out). `lastPost()` in `app.js`
+picks from it by the channels of the video's YouTube drafts as they are on the page (the ticked ones first; clips on
+several channels: the latest of those). `followLast()` draws the line and hides it when there is none, and moves a
+Starting that was filled in with the button; it runs on every change of a switch, a channel, the gap or the way.
+Instagram and Facebook never decide it. `last_post` (the latest post anywhere) is used only when no YouTube channel is
+connected.
 
 **Posting hours** (0.19, settings `posting_hours: {on, from, to}`): the hours of the day PostKaro may put posts in.
 `planner.hours(s)` gives them as `Hours(start minute, length, zone)` or None when off. `planner.advance(t, gap, h)`
@@ -116,7 +126,7 @@ from a to b. Both work on the local clock of the owner's zone. `planner.series()
 me) adds no extra time outside the hours. The spread and retry APIs take `{days}` / `{every_days}` as well: a day is
 one stretch of posting hours (`planner.day_minutes`), 24 hours without them; spread answers `hours: {from, to}` or
 None. The page does the same arithmetic in `app.js` (`postingHours`, `advMin`, `advanceLocal`, `betweenLocal`) for
-the line under the When choices, After my last post, and the Resume and Retry window. `PUT /api/settings` refuses
+the facts under the When choices, After my last post, and the Resume and Retry window. `PUT /api/settings` refuses
 posting hours that are not two different times of day. A time typed by hand is never moved: the page only warns
 (0.19.1, `offHours()`): under a clip's time boxes (once, under the main box, when every platform shares the time),
 in Pick a new time, and in the Schedule window (one notice, and the times marked). On the Accounts page (0.20.1),

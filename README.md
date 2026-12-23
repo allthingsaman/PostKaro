@@ -205,16 +205,18 @@ you see.
 | Let PostKaro choose | Under **When**, pick **Plan for me**, then press **Fill in times**. |
 | Even gaps over a few hours or days | Under **When**, pick **Spread over**. |
 | A fixed gap, like one clip every hour | Under **When**, pick **One every**. |
-| Start right after the videos you already scheduled | Pick **Spread over** or **One every**, then press **After my last post**. |
+| Start right after the videos you already scheduled on the same YouTube channel | Pick **Spread over** or **One every**, then press **After my last post**. |
 | Nothing at night | Switch on **Posting hours** on the Accounts page (for example 9:00 to 21:00). |
 
 The times for all clips of a video are set in the **All clips of this video** panel, above the clips. It has
 two rows:
 - **When:** how the times are filled in. Pick **Spread over**, **One every** or **Plan for me**, then press
-  **Fill in times**. The line under the choices tells you what will happen before you press it, for
-  example "35 clips, one every 2 h: #1 at Tue, Dec 8 20:23, #35 at Fri, Dec 11 16:23". PostKaro remembers
-  your last choice in this browser.
-- **Where:** each platform on or off for every clip, and the channel, account or Page they go to.
+  **Fill in times**. The facts under the choices tell you what will happen before you press it: when the
+  first and the last clip go, the time between two clips, and your posting hours. PostKaro remembers your
+  last choice in this browser.
+- **Where:** each platform on or off for every clip, and the channel, account or Page they go to. A line
+  under a platform means something to look at: it is on for only some clips, or the clips go to another
+  account than the one named like the video.
 
 **Empty time:** PostKaro starts uploading as soon as you press Schedule. The clip goes live once the
 platform has finished processing it, usually in a few minutes. Keep the laptop on until the Queue
@@ -248,9 +250,13 @@ press **Schedule**.
 - **A time in Starting:** clip #1 goes at that time, and the others follow it. Example: 160 clips over
   2 days, starting Sunday 10:13, puts #1 at 10:13, #2 at 10:31, #3 at 10:49, and so on.
 - **After my last post:** fills in Starting for you. PostKaro finds the last post you already
-  scheduled, from any video, and starts one gap after it. Your new video then carries on right where
-  the last one ends, at the same pace. The line under the choices shows that last post. If nothing else
-  is scheduled, the button is greyed out.
+  scheduled, from any video, **on the YouTube channel picked under Where** (0.20.2), and starts one gap
+  after it. Your new video then carries on right where the last one ends, at the same pace. The channel
+  and the time stand beside the button, for example "Last on My Channel: Mon, Dec 28 16:20".
+  - Another channel's posts don't count: a film clip never waits for your gaming channel. Pick another
+    YouTube channel, and the line changes with it.
+  - Only YouTube decides. The Instagram and Facebook accounts don't change it.
+  - Nothing scheduled on that channel: the button and the line are not there.
 
 PostKaro warns you if the plan goes over a daily limit (see [Daily limits](#daily-limits)). For
 Instagram, it also counts the posts you already scheduled from other videos on the same account.
@@ -269,8 +275,8 @@ your viewers are awake, for example 9:00 to 21:00. Then the night does not count
 - The hours may run past midnight, for example 10:00 to 01:00.
 
 Retry's **One every** and Resume's **Move them** stay inside the posting hours too, and **Plan for me** adds no
-extra time outside them. Times you type yourself, and your usual times, stay as you typed them. The line under
-the choices always shows the real first and last times before you press anything.
+extra time outside them. Times you type yourself, and your usual times, stay as you typed them. The facts
+under the choices always show the real first and last times before you press anything.
 
 A time you pick yourself outside the posting hours (in a clip's time box, or in **Pick a new time** for a missed
 post) keeps its time: you chose it, so it goes then. PostKaro only warns you: under the box it says "Outside your

@@ -1211,6 +1211,37 @@ class TestServer(Base):
         lp = self.c.get(f'/api/batch/{bid}', headers=self.h).json()['last_post']
         self.assertEqual((lp['when'], lp['no']), (settings.to_local(first + timedelta(minutes=30)), 2))
 
+    def test_last_post_is_per_youtube_channel(self):
+        """0.20.2: "After my last post" goes by the YouTube channel the clips go to: each channel answers its own
+        latest YouTube post. Instagram and Facebook posts don't count, nor do drafts, held posts and past times; a
+        post with no channel of its own counts for the default one; a channel with nothing scheduled isn't there."""
+        self.c.cookies.set('pk', self.key)
+        db.save_account('youtube', 'UC_FILMS', 'Film Talk')
+        db.save_account('instagram', 'IG1', 'myhandle')
+        db.save_account('youtube', 'UC_GAMES', 'Game Talk')                 # the newest one is the default
+        kit.import_kit(clipkaro_project(self.tmp, durations=(5, 5, 5)))
+        bid = db.one('SELECT id FROM batches')['id']
+        view = lambda: self.c.get(f'/api/batch/{bid}', headers=self.h).json()      # noqa: E731
+        post = {(r['platform'], r['no']): r['id'] for r in db.rows(
+            'SELECT p.id, p.platform, c.no FROM posts p JOIN clips c ON c.id=p.clip_id')}
+        self.assertEqual(view()['last_posts'], {})
+        at = lambda h: db.now() + timedelta(hours=h)                                # noqa: E731
+        db.update_post(post['youtube', 1], account='UC_GAMES', state='scheduled', when_utc=db.iso(at(5)))
+        late = at(90)
+        db.update_post(post['youtube', 2], account='', state='scheduled', when_utc=db.iso(late))   # the default: Game Talk
+        db.update_post(post['instagram', 3], state='scheduled', when_utc=db.iso(at(200)))
+        db.update_post(post['youtube', 3], account='UC_FILMS', state='draft', when_utc=db.iso(at(300)))
+        r = view()
+        self.assertEqual(r['last_posts'], {'UC_GAMES': {'when': settings.to_local(late), 'no': 2, 'video': 'My long video'}})
+        self.assertEqual((r['last_post']['platform'], r['last_post']['no']), ('instagram', 3))      # the last anywhere
+        soon = at(7)
+        db.update_post(post['youtube', 3], state='scheduled', when_utc=db.iso(soon))
+        self.assertEqual({k: v['when'] for k, v in view()['last_posts'].items()},
+                         {'UC_GAMES': settings.to_local(late), 'UC_FILMS': settings.to_local(soon)})
+        db.update_post(post['youtube', 3], state='held')
+        db.update_post(post['youtube', 2], when_utc=db.iso(at(-1)))
+        self.assertEqual({k: v['no'] for k, v in view()['last_posts'].items()}, {'UC_GAMES': 1})
+
     def test_one_every_fills_times(self):
         """0.17 "One every": {every: minutes} puts the clips that far apart and answers the first and last time;
         a gap that isn't a number, or under a minute, is refused and changes nothing."""
