@@ -103,7 +103,8 @@ def blockers(cid):
     if not busy:
         return ''
     names = ', '.join(sorted({NAMES.get(p['platform'], p['platform']) for p in busy}))
-    return (f'This clip is already uploaded to {names} (not live yet). Cancel that post first (Queue), fix the clip, '
+    return (f'This clip is already uploaded to {names} (not live yet). Remove that post first (Queue: Stop upload or Remove from platform), '
+            f'fix the clip, '
             f'then schedule it again; otherwise {names} keeps the old copy.')
 
 

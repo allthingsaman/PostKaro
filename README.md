@@ -211,7 +211,7 @@ from a ClipKaro project folder (ClipKaro v2.10 or newer): PostKaro asks ClipKaro
 
 Press **Make the clip again**: only that clip is cut and edited again (about a minute; the page shows each
 step). **Undo last change** puts the clip back. A post already uploaded but not live yet keeps the old copy, so
-cancel it first (Queue); a live post stays as it is.
+cancel it first (Queue: Stop upload or Remove from platform); a live post stays as it is.
 
 ## How your posts did
 
@@ -237,11 +237,17 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
 | **Publishing** | Going live now. |
 | **Live** | Done. Press **Open** to see the post. |
 | **Failed** | Something went wrong. The reason is written under it. |
+The Queue has two parts. **Getting ready** holds every post that isn't fully uploaded yet (Scheduled,
+Uploading, Processing). Once the platform has the whole video, the post moves by itself to **Uploaded, yet
+to go live** (Uploaded / Ready / Publishing) and stays there until its time. After that it's on the Posted page.
+
 | **Missed** | The laptop was off at its time. |
 | **Cancelled** | You cancelled it. |
 
 **The buttons:**
-- **Cancel:** stops a post. If it was already uploaded, PostKaro removes it from the platform.
+- **Stop upload** (in Getting ready): the post doesn't go out; anything already sent is removed.
+- **Remove from platform** (in Uploaded, yet to go live): PostKaro deletes the uploaded video from the
+  platform, so it doesn't go live. Both put the post on the Posted page as Cancelled.
 - **Retry:** tries a failed post again.
 - **Back to drafts:** puts a failed or cancelled post back on the Post page. There you can change its
   text, time or channel, and schedule it again.

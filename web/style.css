@@ -431,6 +431,27 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .board-date { grid-column: 1 / -1; }
 .q-row { align-items: center; padding: var(--space-sm) var(--space-xs); min-height: 92px; }
 .q-row .thumb { width: 44px; }
+/* the two parts of the smart queue: Getting ready, then Uploaded and yet to go live */
+.board-parts { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: var(--space-lg); }
+.board-part { min-width: 0; padding-right: var(--space-xl); }
+.board-part + .board-part { padding: 0 0 0 var(--space-xl); border-left: var(--rule-hair) solid var(--color-band-rule); }
+.board-parts + .qhead { margin-top: var(--space-2xl); }
+.board-part .board-day, .board-part .list { display: block; }
+.board .board-part .q-row {
+  grid-template-columns: max-content 44px minmax(0, 1fr) max-content; column-gap: var(--space-md); row-gap: var(--space-xs);
+  grid-template-areas: "time thumb info status" "time thumb pf acts";
+}
+.board-part .q-row > .time { grid-area: time; }
+.board-part .q-row > .thumb { grid-area: thumb; align-self: start; }
+.board-part .q-row > .info { grid-area: info; }
+.board-part .q-row > .pfcell { grid-area: pf; }
+.board-part .q-row > .status { grid-area: status; justify-items: end; }
+.board-part .q-row > .acts { grid-area: acts; }
+.board .board-part .q-row .time { font-size: var(--text-serif); }
+.board-part-head { padding-bottom: var(--space-xs); border-bottom: var(--rule-ink) solid var(--color-on-band); }
+.board-part-title { font: 400 var(--text-serif)/1.2 var(--font-display); color: var(--color-on-band); max-width: none; }
+.board-part-title .count-label { font: 500 var(--text-md)/1 var(--font-body); color: var(--color-on-band-muted); }
+.board-part-lead { font-size: var(--text-sm); color: var(--color-on-band-muted); max-width: none; }
 .q-row .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .q-row .info { min-width: 0; }
 .q-row .info a { display: block; font-weight: 500; overflow-wrap: break-word; color: var(--color-ink); text-decoration: none; }
@@ -780,4 +801,20 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
 .board .board-more { grid-column: 1 / -1; justify-self: start; margin-top: var(--space-md); }
 @media (max-width: 40rem) {
   .catchup { padding: var(--space-md); }
+}
+
+/* the smart queue's two parts go one under the other when the page is too narrow for two columns */
+@media (max-width: 72rem) {
+  .board-parts { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+  .board-part, .board-part + .board-part { padding: 0; border-left: 0; }
+  .board-part + .board-part { margin-top: var(--space-2xl); }
+}
+@media (max-width: 40rem) {
+  .board .board-part .q-row {
+    grid-template-columns: 44px max-content minmax(0, 1fr);
+    grid-template-areas: "time time time" "thumb info info" "thumb pf pf" "thumb status status" "acts acts acts";
+  }
+  .board-part .q-row > .status { justify-items: start; }
+  .board-part .q-row > .acts { justify-content: flex-start; }
+  .board-part-title { font-size: var(--text-serif); }
 }

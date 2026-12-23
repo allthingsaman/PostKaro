@@ -187,9 +187,11 @@ const ACTIONS = {
 };
 const ACT_LABEL = {cancel: 'Cancel', retry: 'Retry', draft: 'Back to drafts', now: 'Post now', newtime: 'New time', skip: 'Skip'};
 const ACT_ICON = {cancel: 'x', retry: 'rotate-ccw', draft: 'undo-2', now: 'send', newtime: 'calendar-clock', skip: 'chevron-right'};
+// Cancel has two names: before the video is fully uploaded it stops the upload, after that it takes the video down
+const cancelLabel = state => state === 'waiting' ? 'Remove from platform' : 'Stop upload';
 function actionButtons(p) {
   const btns = (ACTIONS[p.state] || []).map(a =>
-    `<button class="btn btn-sm ${a === 'cancel' ? 'btn-ghost' : ''}" data-act="${a}" data-id="${p.id}">${icon(ACT_ICON[a], 14)}${ACT_LABEL[a]}</button>`);
+    `<button class="btn btn-sm ${a === 'cancel' ? 'btn-ghost' : ''}" data-act="${a}" data-id="${p.id}" data-state="${esc(p.state)}">${icon(ACT_ICON[a], 14)}${a === 'cancel' ? cancelLabel(p.state) : ACT_LABEL[a]}</button>`);
   if (p.state === 'live' && p.url) {
     btns.push(`<a class="btn btn-sm" href="${esc(p.url)}" target="_blank" rel="noopener">${icon('external-link', 14)}Open</a>`);
   }
@@ -202,10 +204,14 @@ async function postAct(id, act, btn) {
       if (!when) return false;
       await busy(btn, () => api(`/post/${id}/time`, 'POST', {when}));
     } else {
-      if (act === 'cancel' && !await confirmDialog({
-        title: 'Cancel this post?', ok: 'Cancel post', danger: true,
-        body: 'If it is already uploaded, PostKaro removes it from the platform. You can schedule it again later.'})) return false;
+      const up = btn?.dataset.state === 'waiting';
+      if (act === 'cancel' && !await confirmDialog(up
+        ? {title: 'Remove this post from the platform?', ok: 'Remove from platform', danger: true,
+           body: 'It is uploaded but not live yet. PostKaro deletes it from the platform, so it will not go live. You can schedule it again later.'}
+        : {title: 'Stop this upload?', ok: 'Stop upload', danger: true,
+           body: 'The post will not go out. Anything already sent to the platform is removed. You can schedule it again later.'})) return false;
       await busy(btn, () => api(`/post/${id}/${act}`, 'POST', {}));
+      if (act === 'cancel') { toast(up ? 'Removed from the platform.' : 'Upload stopped.', 'ok'); await loadState(); return true; }
     }
     toast({cancel: 'Post cancelled.', retry: 'Trying again.', draft: 'Back in drafts.', now: 'Posting now.',
            newtime: 'Scheduled for the new time.', skip: 'Skipped.'}[act], 'ok');
@@ -814,12 +820,27 @@ let queueAllMissed = false;
 async function queuePage() {
   const [list] = await Promise.all([api('/queue'), loadState()]);   // the catch-up bar reads S.catchup
   const missed = list.filter(p => p.state === 'missed');
-  const groups = [];
-  for (const p of list.filter(p => p.state !== 'missed')) {
-    const d = p.when ? dayLabel(p.when) : 'Now';
-    if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
-    groups[groups.length - 1].items.push(p);
-  }
+  // the smart queue: two parts side by side (an empty one stays, so the other never jumps across). A post stays in "Getting ready" until the platform has the whole video,
+  // then moves to "Uploaded, yet to go live" until its time
+  const part = (id, title, lead, empty, states) => {
+    const items = list.filter(p => states.includes(p.state)), groups = [];
+    for (const p of items) {
+      const d = p.when ? dayLabel(p.when) : 'Now';
+      if (!groups.length || groups[groups.length - 1].d !== d) groups.push({d, items: []});
+      groups[groups.length - 1].items.push(p);
+    }
+    return `<section class="board-part" aria-labelledby="${id}"><div class="board-part-head">
+        <h2 class="board-part-title" id="${id}">${title} <span class="count-label">${items.length}</span></h2>
+        <p class="board-part-lead">${items.length ? lead : empty}</p></div>
+      ${groups.map(g => `<section class="board-day"><h3 class="board-date">${esc(g.d)}</h3>
+        <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}
+    </section>`;
+  };
+  const active = list.length - missed.length;
+  const parts = part('q-sending', 'Getting ready', 'Not fully uploaded yet: waiting to upload, uploading, or being processed by the platform.',
+                     'Nothing is uploading. Everything you scheduled is already uploaded.', ['scheduled', 'uploading', 'processing']) +
+                part('q-ready', 'Uploaded, yet to go live', 'Fully uploaded. Each one goes live at its time.',
+                     'Nothing yet. A post moves here once it is fully uploaded.', ['waiting', 'publishing']);
   const shown = queueAllMissed ? missed : missed.slice(0, MISSED_SHOWN);
   const missedDay = missed.length ? `<section class="board-day board-missed"><h2 class="board-date">Missed
       <span class="count-label">${missed.length}</span></h2>
@@ -829,11 +850,10 @@ async function queuePage() {
     </section>` : '';
   $('#main').innerHTML = `
     <div class="page-head"><div><h1>Queue</h1>
-      <p class="lead">Posts waiting for their time. YouTube and Facebook go live by themselves; Instagram needs this
-        computer on at its time.</p></div></div>
+      <p class="lead">Two parts: posts still getting ready, and posts fully uploaded that wait for their time. YouTube and
+        Facebook go live by themselves; Instagram needs this computer on at its time.</p></div></div>
     ${catchupBar(S.catchup)}
-    ${groups.length || missed.length ? `<div class="board">${QHEAD}${groups.map(g => `<section class="board-day"><h2 class="board-date">${esc(g.d)}</h2>
-      <div class="list">${g.items.map(p => qRow(p, p.when ? p.when.slice(11, 16) : 'Now')).join('')}</div></section>`).join('')}${missedDay}</div>`
+    ${active || missed.length ? `<div class="board"><div class="board-parts">${parts}</div>${missed.length ? QHEAD + missedDay : ''}</div>`
       : `<div class="empty"><h2>Nothing waiting</h2>
           <p>Scheduled posts show up here until they go live.</p>
           <a class="btn" href="#/">${icon('arrow-left', 14)}Go to Post</a></div>`}`;
@@ -1308,7 +1328,7 @@ function studioDraw() {
         </div></div>
     </div>
     ${up.length ? `<div class="notice warn">${icon('triangle-alert')}<span>Already uploaded to <b>${up.join(', ')}</b>, not live yet.
-      To change this clip, cancel that post first (Queue), then schedule it again.</span></div>` : ''}
+      To change this clip, remove that post first (Queue: Stop upload or Remove from platform), then schedule it again.</span></div>` : ''}
     ${live.length ? `<div class="notice">${icon('info')}<span>Live on ${live.join(', ')}: that post stays as it is. A fixed
       clip can be scheduled again.</span></div>` : ''}
     <div id="st-job"></div>
