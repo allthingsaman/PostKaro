@@ -116,6 +116,13 @@ Starting that was filled in with the button; it runs on every change of a switch
 Instagram and Facebook never decide it. `last_post` (the latest post anywhere) is used only when no YouTube channel is
 connected.
 
+**A clip's times** (0.20.3): a draft clip shows one box, Time for all platforms, while its platforms share a time.
+`refreshHints()` puts the class `one-time` on such a clip, which hides the platforms' own boxes (they stay in the page
+and keep their values: Schedule's window and the saves read them). **Different times** opens them, and they show by
+themselves when the times differ. The rule for the whole card: say a thing once, and a note only when it needs a look.
+So the counters show on focus or when over, a platform's box has a hint only for no time, a passed time or one outside
+the posting hours, and a posted clip shows no "fix this first" messages.
+
 **Posting hours** (0.19, settings `posting_hours: {on, from, to}`): the hours of the day PostKaro may put posts in.
 `planner.hours(s)` gives them as `Hours(start minute, length, zone)` or None when off. `planner.advance(t, gap, h)`
 moves a time on by `gap` of posting time (outside the hours it first moves to the next start; the clock stops while

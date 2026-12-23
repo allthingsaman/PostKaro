@@ -42,12 +42,12 @@ function accountLine(p, draft) {
   const list = accountsOf(p.platform), a = postAcc(p);
   if (!list.length) return `Not connected. <a class="link" href="#/accounts">Connect</a>`;
   if (p.account && !a) return `<span class="to-gone">The account picked for it is no longer connected.</span>`;
-  if (list.length < 2 || !draft) return `to <b>${esc(a ? a.name : '')}</b>`;
+  if (list.length < 2 || !draft) return `<b>${esc(a ? a.name : '')}</b>`;
   const pick = a ? a.account_id : '';
-  return `<label class="to-pick"><span>to</span>
+  return `<label class="to-pick">
     <select class="select select-sm" data-f="account" aria-label="${NAMES[p.platform]} account for this post">
       ${list.map(x => `<option value="${esc(x.account_id)}" ${x.account_id === pick ? 'selected' : ''}>${esc(x.name)}${
-        x.active ? ' (default)' : ''}${x.status === 'broken' ? ' (login failed)' : ''}</option>`).join('')}
+        x.status === 'broken' ? ' (login failed)' : ''}</option>`).join('')}
     </select></label>`;
 }
 function pf(platform, size = 15) {
@@ -838,9 +838,10 @@ function clipHTML(c, studio = false) {
       ${c.warnings.length ? `<div>${c.warnings.map(w => `<div class="notice warn">${icon('triangle-alert')}<span>${esc(w)}</span></div>`).join('')}</div>` : ''}
       ${PLATS.filter(p => c.posts[p]?.state === 'draft').length > 1 ? `<div class="clip-when">
         <label class="field-label" for="m${c.id}">Time for all platforms</label>
-        <div class="clip-when-row"><input id="m${c.id}" class="input num" type="datetime-local" data-clip-when="${c.id}"
-          aria-describedby="mh${c.id}"><span class="hint" id="mh${c.id}"></span></div>
-        <p class="clip-when-help">Sets the same time on every platform below. Change one box to give that platform its own time.</p>
+        <input id="m${c.id}" class="input num" type="datetime-local" data-clip-when="${c.id}" aria-describedby="mh${c.id}">
+        <span class="hint" id="mh${c.id}"></span>
+        <button type="button" class="btn btn-ghost btn-sm" data-each-time aria-expanded="false"
+          title="Show a time box on every platform, to give one its own time">${icon('chevron-right', 14)}Different times</button>
       </div>` : ''}
       <div class="lanes">${PLATS.map(p => c.posts[p] ? postHTML(c.posts[p]) : '').join('')}</div>
     </div>
@@ -848,14 +849,14 @@ function clipHTML(c, studio = false) {
 }
 
 function coverHTML(c) {
-  const kind = c.cover ? (c.cover_kind === 'frame' ? 'Frame' : 'Image') : 'Automatic';
+  const kind = c.cover ? (c.cover_kind === 'frame' ? `Frame at ${fmtDur(Math.floor((c.cover_ms || 0) / 1000))}` : 'Your image') : 'Automatic';
   return `<div class="cover" data-cover="${c.id}">
     <div class="cover-head"><span>Thumbnail</span><span class="faint">${kind}</span></div>
     <button class="btn btn-sm" data-cover-frame="${c.id}" title="Pause the video on the frame you want, then press this">${icon('scan-eye', 14)}Use this frame</button>
-    <label class="btn btn-sm">${icon('image', 14)}Upload image<input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp"
+    <label class="btn btn-sm" title="An upright picture (9:16), for example 1080×1920. Instagram can only use a frame from the video">${icon('image', 14)}Upload image<input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp"
       data-cover-file="${c.id}" aria-label="Upload a thumbnail image for clip ${c.no}"></label>
     ${c.cover ? `<button class="btn btn-ghost btn-sm btn-danger" data-cover-remove="${c.id}">${icon('x', 14)}Remove</button>` : ''}
-    <p class="cover-text">${esc(c.cover_text)}</p>
+    ${c.cover && c.cover_kind !== 'frame' ? `<p class="cover-text">${esc(c.cover_text)}</p>` : ''}
   </div>`;
 }
 function showCover(clipEl, cv) {
@@ -887,7 +888,7 @@ function postHTML(p) {
       <div class="field"><label class="field-label" for="t${p.id}"><span>Title</span>
         <span class="counter ${p.title_chars > 100 ? 'over' : ''}" data-cnt="title">${cnt.title}</span></label>
         <textarea id="t${p.id}" class="textarea title-box" data-f="title" rows="2" maxlength="140" ${ro}>${esc(p.title)}</textarea></div>
-      <details class="disclose"><summary>${icon('chevron-right', 14)}Description <span class="faint">(optional)</span></summary>
+      <details class="disclose"><summary>${icon('chevron-right', 14)}Description</summary>
         <div class="field"><label class="field-label" for="d${p.id}"><span class="sr-only">Description</span><span></span>
           <span class="counter ${p.desc_bytes > 5000 ? 'over' : ''}" data-cnt="body">${cnt.body}</span></label>
           <textarea id="d${p.id}" class="textarea" data-f="body" rows="4" ${ro}>${esc(p.body)}</textarea></div></details>`
@@ -906,7 +907,7 @@ function postHTML(p) {
     <div class="plat-main">
       ${fields}
       <div class="plat-foot">
-        <div class="when">${locked ? `<span class="went-live">${icon('circle-check', 14)}${(p.posted || p.when)
+        <div class="when">${locked ? `<span class="went-live">${(p.posted || p.when)
             ? `Went live <b>${esc(whenText(p.posted || p.when))}</b>` : 'Live'}</span>
           <input type="hidden" data-f="when" value="${esc(p.when)}">`         /* 0.18: no empty date box on a live post */
           : `<label class="sr-only" for="w${p.id}">When to post on ${NAMES[p.platform]}</label>
@@ -919,9 +920,10 @@ function postHTML(p) {
   </div>`;
 }
 function msgsHTML(p) {
-  return p.errors.map(e => `<li class="err">${icon('circle-alert', 14)}<span>${esc(e)}</span></li>`).join('') +
-    p.warnings.map(w => `<li class="warn">${icon('triangle-alert', 14)}<span>${esc(w)}</span></li>`).join('') +
-    (p.error && p.state !== 'live' ? (isWaiting(p)
+  const live = p.state === 'live';                        // it is out: what to fix before posting no longer matters
+  return (live ? [] : p.errors).map(e => `<li class="err">${icon('circle-alert', 14)}<span>${esc(e)}</span></li>`).join('') +
+    (live ? [] : p.warnings).map(w => `<li class="warn">${icon('triangle-alert', 14)}<span>${esc(w)}</span></li>`).join('') +
+    (p.error && !live ? (isWaiting(p)
       ? `<li class="wait">${icon('clock', 14)}<span>${esc(p.error.slice(WAIT_TAG.length))}</span></li>`
       : `<li class="err">${icon('circle-x', 14)}<span>${esc(p.error)}</span></li>`) : '') +
     (p.note ? `<li class="warn">${icon('info', 14)}<span>${esc(p.note)}</span></li>` : '');
@@ -980,6 +982,13 @@ function wireBatch(bid, b, live) {
     if (pvb) { previewClip(pvb.dataset.preview); return; }
     const pn = e.target.closest('[data-post-now]');
     if (pn) { postClipNow(bid, pn); return; }
+    const each = e.target.closest('[data-each-time]');
+    if (each) {
+      const clipEl = each.closest('.clip');
+      clipEl.dataset.each = clipEl.dataset.each === '1' ? '' : '1';
+      refreshHints();
+      return;
+    }
     const act = e.target.closest('[data-act]');
     if (act && await postAct(act.dataset.id, act.dataset.act, act)) batchPage(bid);
     const fr = e.target.closest('[data-cover-frame]');
@@ -1245,8 +1254,10 @@ async function refreshStates(bid) {
   refreshHints();
 }
 
-// "Goes live in about 5 hours" under every time, and the clip's main time kept in step with its boxes. The posting-
-// hours warning (0.19.1) shows once per time: under the main box when every platform shares it, else under each box
+// "Goes live in about 5 hours" beside the clip's main time, which is kept in step with the platforms' boxes. 0.20.3:
+// while every platform shares that time, their own boxes are put away (.one-time) until "Different times" is pressed;
+// they show by themselves once the times differ. Under a box of its own a platform says only what needs a look: no
+// time, a time that has passed, or one outside the posting hours (0.19.1)
 function refreshHints() {
   const covered = new Set();                               // platform rows whose time the main box already shows
   for (const main of $$('#clips [data-clip-when]')) {
@@ -1259,12 +1270,17 @@ function refreshHints() {
     const hint = $('.clip-when .hint', clipEl);
     hint.innerHTML = hintInner(h);
     hint.classList.toggle('late', h.late);
+    const each = times.length > 1 || clipEl.dataset.each === '1', btn = $('[data-each-time]', clipEl);
+    clipEl.classList.toggle('one-time', !each);
+    btn.hidden = times.length > 1 || ticked.length < 2;      // nothing to open or close
+    btn.setAttribute('aria-expanded', String(each));
   }
   for (const row of $$('#clips .plat')) {
     const hint = $('.when .hint', row), input = $('[data-f="when"]', row);
     if (!hint || !input) continue;
-    const h = whenHint(row.dataset.state, input.value);
-    hint.innerHTML = hintInner(covered.has(row) ? {...h, off: false} : h);
+    const h = covered.has(row) ? {text: '', late: false} : whenHint(row.dataset.state, input.value);
+    if (input.value && !h.late) h.text = '';                 // the box says when
+    hint.innerHTML = hintInner(h);
     hint.classList.toggle('late', h.late);
   }
 }

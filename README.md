@@ -119,7 +119,7 @@ and you only do it once.
 - In a terminal: `python3 run.py open /path/to/Claude_Clipper/output/<project>`
 
 **2. Check the words.** Each clip has one box per platform, with its own title and caption. Change
-anything you like. A counter turns red when a text is too long for that platform.
+anything you like. A counter shows while you type, and turns red when a text is too long for that platform.
 
 **The "Full video" line (0.14).** When the full video is on YouTube, every post gets one line about it, on its
 own, just above the hashtags. Only the text changes; the clip itself stays as it was edited.
@@ -201,7 +201,7 @@ you see.
 | Post as soon as possible | Leave the time empty, then press **Schedule**. |
 | Post one clip right now | Press **Post now** at the top of that clip. |
 | One time for all platforms of a clip | Type it in **Time for all platforms**, above the clip's boxes. |
-| A different time on one platform | Type a time in that platform's own box. |
+| A different time on one platform | Press **Different times** beside the clip's time, then type a time in that platform's own box. |
 | Let PostKaro choose | Under **When**, pick **Plan for me**, then press **Fill in times**. |
 | Even gaps over a few hours or days | Under **When**, pick **Spread over**. |
 | A fixed gap, like one clip every hour | Under **When**, pick **One every**. |

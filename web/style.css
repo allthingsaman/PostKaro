@@ -198,6 +198,8 @@ a.link:hover, .link:hover { border-color: var(--color-accent); color: var(--colo
 .input-icon .input { padding-left: var(--space-xl); }
 .counter { font-size: var(--text-sm); font-weight: 400; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .counter.over { color: var(--color-error); font-weight: 500; }
+/* on a clip the count shows while you type, or when the text is too long */
+.plat .field:not(:focus-within) .counter:not(.over) { visibility: hidden; }
 .select {
   appearance: none; padding-right: var(--space-xl);
   background-image: linear-gradient(45deg, transparent 50%, var(--color-ink) 50%), linear-gradient(135deg, var(--color-ink) 50%, transparent 50%);
@@ -379,12 +381,16 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .clip-head .grow { flex: 1; min-width: 0; padding-top: var(--space-2xs); }
 .clip-head h2 { font: 500 var(--text-item)/1.25 var(--font-body); letter-spacing: 0; max-width: none; }
 
-.clip-when { display: grid; gap: var(--space-2xs); }
+.clip-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
 .clip-when .field-label { color: var(--color-ink); }
-.clip-when-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
 .clip-when .input { width: 17rem; max-width: 100%; }
 .clip-when .hint { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
-.clip-when-help { font-size: var(--text-sm); color: var(--color-muted); }
+.clip-when .hint .off-hours { margin-top: 0; }
+.clip-when > .btn { margin-left: auto; }
+.clip-when > .btn .ic { transition: transform var(--dur-short) var(--ease-out); }
+.clip-when > .btn[aria-expanded="true"] .ic { transform: rotate(90deg); }
+/* every platform shares the clip's time: one box is enough */
+.clip.one-time .plat[data-state="draft"] .plat-foot { display: none; }
 .lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--color-paper-2); border-top: var(--rule-ink) solid var(--color-rule-ink); }
 .plat { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; padding: var(--space-md) var(--space-lg) var(--space-lg); }
 .plat + .plat { border-left: var(--rule-hair) solid var(--color-rule); }
@@ -399,10 +405,13 @@ a.vrow:hover .title { text-decoration: underline; text-decoration-thickness: 1px
 .pf-to { display: block; margin-top: var(--space-3xs); font-size: var(--text-sm); color: var(--color-muted); }
 .plat-main { display: grid; gap: var(--space-sm); min-width: 0; }
 .plat.off { background: var(--color-paper); }
-.plat.off .plat-main { display: none; }
+.plat.off .plat-main, .plat.off .plat-side .to { display: none; }
+/* scheduled, posted or failed: the switch can't change anything, the badge says what happened */
+.plat-side .switch input:disabled, .plat-side .switch input:disabled + .track { display: none; }
 .plat.off .plat-off { display: block; }
 .plat-off { display: none; color: var(--color-muted); font-size: var(--text-sm); }
 .plat-foot { display: grid; gap: var(--space-xs); }
+.locked .plat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .when { display: grid; gap: var(--space-2xs); }
 .went-live { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--ctl-h); font-size: var(--text-sm); color: var(--color-ink-2); }
 .went-live b { color: var(--color-ink); font-weight: 600; }
@@ -698,6 +707,7 @@ dialog.preview::backdrop { background: var(--color-preview-scrim); }
   .bb-row { grid-template-columns: minmax(0, 1fr); }
   .bb-h, .bb-where .bb-h { line-height: 1.4; }
   .clip-head { flex-wrap: wrap; row-gap: var(--space-xs); }
+  .clip-when > .btn { margin-left: calc(-1 * var(--space-sm)); }      /* its arrow under the box's edge */
   /* the title keeps the first line with the number and the bin; Fix and Post now go under it (10rem: a
      three-digit number, the bin and two gaps) */
   .clip-head .grow { flex: 1 1 calc(100% - 10rem); }
