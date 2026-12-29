@@ -110,8 +110,7 @@ Page**. Both are free switches.
 5. **Copy the ID and secret.** **App settings** → **Basic**:
    - copy the **App ID**;
    - click **Show** next to **App Secret** (enter your Facebook password) and copy it.
-6. **Leave the app in Development mode.** Don't switch it to Live. As the app's admin you can use every
-   permission for your own Page and Instagram without any review.
+6. **Leave the app in Development mode for now.** You switch it to Live in step 10, after connecting.
 7. **Give it to PostKaro.** PostKaro **Accounts** → Instagram and Facebook → paste the **App ID** and **App
    Secret** → **Save**.
 8. **Connect.** Click **Connect Facebook and Instagram**. On Meta's page:
@@ -119,6 +118,14 @@ Page**. Both are free switches.
    - When it asks which Pages and Instagram accounts PostKaro may use, **pick your Page and its Instagram**.
    - Allow everything it asks.
 9. Back in PostKaro you should see **✅ Facebook: your Page** and **✅ Instagram: @your_handle**.
+10. **Switch the app to Live. Don't skip this one.** While the app is in Development mode, Facebook shows the
+    Reels it posts only to you: they look posted, but nobody else can watch them.
+    - **App settings** → **Basic** → **Privacy policy URL**: paste your privacy page, the same link as in Part A,
+      step 6 → **Save changes**.
+    - At the top of the page, move **App Mode** from **Development** to **Live**.
+    - You need no review from Meta for your own Page and Instagram.
+    - Reels posted before the switch become visible too.
+    - Check it: open one of your Reels in a private browser window, where you are not logged in. It should play.
 
 ---
 
@@ -146,7 +153,8 @@ Page**. Both are free switches.
 | "Access blocked: … has not completed the Google verification process" or "only test users" | The app is still in **Testing**. Google Auth platform → **Audience** → **Publish app**. |
 | `redirect_uri_mismatch` (Google) | You made a "Web application" client. Make a **Desktop app** client (Part A, step 7) and save its JSON instead. |
 | YouTube login stops working after a week | The app is in Testing. Publish it (Part A, step 6), then **Reconnect**. |
-| "URL blocked" or "redirect URI is not whitelisted" (Meta) | Add `http://localhost:8765/oauth/meta` to **Valid OAuth Redirect URIs** (Part B, step 3), and check the app is in **Development** mode. |
+| "URL blocked" or "redirect URI is not whitelisted" (Meta) | Add `http://localhost:8765/oauth/meta` to **Valid OAuth Redirect URIs** (Part B, step 3), and check the app is in **Development** mode while you connect. If the app is Live already: switch **App Mode** to Development, connect or reconnect, then switch it **back to Live**. |
+| Facebook Reels are posted, but have 0 views | The Meta app is still in Development mode, so only you can see them. Switch it to **Live** (Part B, step 10). |
 | "Instagram: none found" after connecting | Instagram isn't a Creator/Business account, or isn't linked to the Page (Part 0). Fix that, then **Reconnect**. |
 | "A permission is missing" | Click **Reconnect** and, on Meta's page, allow everything and pick your Page and Instagram. |
 | Posted shows only likes and comments ("no views, watch time, shares yet") | Since PostKaro 0.10 it reads how each post did. Instagram and Facebook need two read-only permissions (`instagram_manage_insights`, `read_insights`): press **Reconnect** once and allow everything. YouTube needs the **YouTube Analytics API** switched on in your Google project (step 3 above; the notice on Posted has the direct link), then **Reconnect** YouTube once. |

@@ -256,7 +256,8 @@ password store through `keyring`.
 - Uses PKCE and offline access, with the `youtube` scope (upload, change and delete).
 
 **Meta:**
-- The user's own app in Development mode, with Facebook Login.
+- The user's own app, with Facebook Login: in Development mode while connecting (Meta allows the `http://localhost`
+  address there), then Live, because Facebook shows a Development app's Reels only to the app's own people.
 - Meta's login page returns to `http://localhost:<port>/oauth/meta`.
 - After login: a long-lived user key (about 60 days) for Instagram, and a Page key (no end date) for
   Facebook.
