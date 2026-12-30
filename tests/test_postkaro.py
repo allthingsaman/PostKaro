@@ -633,6 +633,95 @@ class TestYouTubeCurve(unittest.TestCase):
         self.assertIn('busy', str(busy))
 
 
+CURVE = {'points': 3, 'plays': 1500, 'at': [0.33, 0.67, 1.0], 'watching': [1.2, 0.6, 0.3], 'relative': [0.6, 0.5, 0.4],
+         'started': [1500, 0, 0], 'stopped': [500, 400, 100], 'seen': [1800, 900, 450]}
+
+
+class TestCurves(Base):
+    """0.21: the curve of who is still watching, kept at 3, 7 and 28 days, only for YouTube videos over 3 minutes."""
+
+    def setUp(self):
+        super().setUp()
+        self.connect_all()
+        self.asked, self.answer = [], CURVE
+
+        def curve(post, account):
+            self.asked.append((post['id'], post['remote_id'], account['account_id']))
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+        self.fakes['youtube'].curves, self.fakes['youtube'].curve = True, curve
+        self.fakes['youtube'].numbers = {'views': 50, 'likes': 1, 'comments': 0, 'missing': []}
+
+    def live(self, days, duration=1500.0, platform='youtube'):
+        """A live post that went out `days` days ago."""
+        n = db.one('SELECT COUNT(*) n FROM posts')['n'] + 1
+        bid = db.run('INSERT INTO batches (kit, project, title) VALUES (?, ?, ?)', (f'/kit/{n}', f'video-{n}', 'T'))
+        cid = db.run('INSERT INTO clips (batch_id, no, file, duration, title) VALUES (?, 1, ?, ?, ?)', (bid, f'{n}.mp4', duration, 'T'))
+        return db.run("INSERT INTO posts (clip_id, platform, state, remote_id, posted_at) VALUES (?, ?, 'live', ?, ?)",
+                      (cid, platform, f'V{n}', db.iso(db.now() - timedelta(days=days))))
+
+    def due(self, later=0.0, **kw):
+        return [p['id'] for p in stats.curves_due(db.now() + timedelta(days=later), **kw)]
+
+    def test_only_long_youtube_videos_from_day_3(self):
+        long_ = self.live(3.1)
+        self.live(2.5)                                     # too young: YouTube has nothing yet
+        self.live(4, duration=180.0)                       # a Short
+        self.live(4, duration=None)                        # its length isn't known
+        self.live(4, platform='facebook')                  # no curve there
+        self.assertEqual(self.due(), [long_])
+        self.assertEqual(self.due(everything=True), [long_])
+
+    def test_days_3_7_and_28(self):
+        pid = self.live(3.1)
+        self.assertEqual(stats.run_curves(), 1)
+        self.assertEqual(self.asked, [(pid, 'V1', 'UC1')])
+        self.assertEqual(stats.curves(pid)[0]['data'], CURVE)
+        self.assertEqual((self.due(), self.due(3.8), self.due(4)), ([], [], [pid]))        # next: day 7
+        stats.read_curve(db.post(pid), db.now() + timedelta(days=4))
+        self.assertEqual((self.due(4.1), self.due(20), self.due(25)), ([], [], [pid]))     # then day 28
+        stats.read_curve(db.post(pid), db.now() + timedelta(days=25))
+        self.assertEqual((self.due(26), self.due(40)), ([], []))                           # and never again
+
+    def test_an_old_video_is_read_once(self):
+        pid = self.live(100)
+        self.assertEqual(self.due(), [pid])
+        self.answer = PlatformError('YouTube is busy (500).', retry=True)
+        stats.run_curves()
+        self.assertEqual((self.due(), self.due(1)), ([], []))
+
+    def test_too_few_viewers_counts_as_read(self):
+        pid = self.live(3.1)
+        self.answer = {'points': 0, 'note': 'not enough viewers yet'}
+        stats.run_curves()
+        self.assertEqual((self.due(1), self.due(4)), ([], [pid]))                          # asked again on day 7
+
+    def test_a_failed_read_is_tried_again(self):
+        pid = self.live(7.1)
+        self.answer = PlatformError('YouTube is busy (500).', retry=True)
+        stats.run_curves()
+        self.assertEqual(stats.curves(pid)[0]['data'], {'error': 'YouTube is busy (500).'})
+        self.assertEqual((self.due(0.4), self.due(0.6)), ([], [pid]))                      # not at once, but the same day
+        self.answer = CURVE
+        stats.read_curve(db.post(pid), db.now() + timedelta(days=0.6))
+        self.assertEqual(self.due(2), [])
+
+    def test_its_account_is_gone(self):
+        pid = self.live(3.1)
+        db.run("UPDATE posts SET account='GONE' WHERE id=?", (pid,))
+        stats.run_curves()
+        self.assertIn('not connected', stats.curves(pid)[0]['data']['error'])
+        self.assertEqual(self.asked, [])                                                   # never asked with another login
+
+    def test_a_curve_never_touches_the_numbers(self):
+        pid = self.live(3.1)
+        self.answer = PlatformError('no')
+        self.assertEqual((stats.run(), stats.run_curves()), (1, 1))
+        self.assertEqual(stats.numbers(stats.best(stats.readings(pid))['data'])['reach'], 50)
+        self.assertEqual(stats.gaps(), [])
+
+
 @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
 class TestCatchUp(Base):
     """0.12: the missed posts go out one at a time, a gap apart, whenever the computer is on."""

@@ -10,7 +10,11 @@ PostKaro reads every live post's numbers back from the platform at about 1, 3, 7
     Facebook   likes, comments always; plays, watch time, shares with the read_insights permission (Reconnect)
 
 A reading that lacks numbers says why ('missing': enable the API / Reconnect), and the page tells you once.
-`python run.py stats` reads everything due now; `--all` every live post; `--json` hands the results to ClipKaro.
+Of a YouTube video over 3 minutes it also keeps, at 3, 7 and 28 days, the curve of who is still watching (0.21, the
+table `curves`), for EditKaro: which moments kept people and where they left.
+
+`python run.py stats` reads everything due now; `--all` every live post; `--json` hands the results to ClipKaro
+(`--json --curves` with the curves, to EditKaro).
 """
 import json
 import threading
@@ -26,6 +30,9 @@ CHECKPOINTS = (1, 3, 7, 28)          # days after going live
 EVERY = 600                          # the background thread looks every 10 minutes ...
 PER_ROUND = 25                       # ... and reads at most this many posts a round (gentle on the APIs)
 MAX_AGE = 35                         # older posts are read once (for the history), then left alone
+CURVE_DAYS = (3, 7, 28)              # 0.21: who is still watching; YouTube has nothing sooner (it is 2 to 3 days late)
+CURVE_OVER = 180                     # ... only of videos longer than 3 minutes: a Short is too short to learn moments from
+CURVE_AGAIN = timedelta(hours=12)    # ... and when a read failed (YouTube busy, a login to fix), try again after this
 
 
 def age_days(p, now=None):
@@ -84,6 +91,56 @@ def run(limit=PER_ROUND, everything=False, say=None):
     n = 0
     for p in due(everything=everything)[:None if everything else limit]:
         d = read_one(p)
+        n += 1
+        if say:
+            say(p, d)
+    return n
+
+
+def curves(pid):
+    """The post's kept curves, oldest first (0.21): [{'taken', 'age_days', 'data'}]."""
+    return [{**r, 'data': json.loads(r['data'] or '{}')}
+            for r in db.rows('SELECT taken, age_days, data FROM curves WHERE post_id=? ORDER BY taken, id', (pid,))]
+
+
+def curves_due(now=None, everything=False):
+    """Live long videos whose curve is due, oldest first. A failed read doesn't use up its day: it is tried again
+    after CURVE_AGAIN, while the video is young enough. An older video gets one try, for the history."""
+    now = now or db.now()
+    out = []
+    for p in db.rows("SELECT p.*, c.duration FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.state='live' AND "
+                     "p.posted_at IS NOT NULL AND p.remote_id IS NOT NULL AND c.duration>? ORDER BY p.posted_at", (CURVE_OVER,)):
+        age = age_days(p, now)
+        if age < CURVE_DAYS[0] or not platform(p['platform']).curves:
+            continue
+        had = curves(p['id'])
+        read = [r for r in had if not r['data'].get('error')]
+        if everything or not had:
+            out.append(p)
+        elif age > MAX_AGE or had[-1] not in read and now - db.parse(had[-1]['taken']) < CURVE_AGAIN:
+            continue
+        elif not read or any(read[-1]['age_days'] < c <= age for c in CURVE_DAYS):
+            out.append(p)
+    return out
+
+
+def read_curve(p, now=None):
+    """Read one video's curve and keep it. Returns the data, or {'error': ...} (kept too: it says when to try again)."""
+    now = now or db.now()
+    acct = db.post_account(p)
+    try:
+        data = platform(p['platform']).curve(dict(p), acct) if acct else {'error': 'its account is not connected any more'}
+    except PlatformError as e:
+        data = {'error': str(e)}
+    db.run('INSERT INTO curves (post_id, taken, age_days, data) VALUES (?, ?, ?, ?)',
+           (p['id'], db.iso(now), round(age_days(p, now), 2), json.dumps(data)))
+    return data
+
+
+def run_curves(limit=PER_ROUND, everything=False, say=None):
+    n = 0
+    for p in curves_due(everything=everything)[:None if everything else limit]:
+        d = read_curve(p)
         n += 1
         if say:
             say(p, d)
@@ -192,6 +249,7 @@ class StatsWorker(threading.Thread):
             try:
                 if settings.load().get('read_numbers', True):
                     run()
+                    run_curves()
             except Exception:
                 traceback.print_exc()
             self.stopped.wait(EVERY)

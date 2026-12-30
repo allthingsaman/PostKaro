@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, post_id INTEGER, at TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS stats (id INTEGER PRIMARY KEY, post_id INTEGER, taken TEXT, age_days REAL, data TEXT);
 CREATE INDEX IF NOT EXISTS stats_post ON stats (post_id, taken);
+CREATE TABLE IF NOT EXISTS curves (id INTEGER PRIMARY KEY, post_id INTEGER, taken TEXT, age_days REAL, data TEXT);
+CREATE INDEX IF NOT EXISTS curves_post ON curves (post_id, taken);
 """
 
 
