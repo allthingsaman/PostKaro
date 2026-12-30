@@ -565,6 +565,74 @@ class TestNumbers(Base):
         self.assertEqual(youtube.analytics_problem(Exception('insufficient authentication scopes'))['fix'], 'reconnect')
 
 
+RETENTION = ['elapsedVideoTimeRatio', 'audienceWatchRatio', 'relativeRetentionPerformance', 'startedWatching',
+             'stoppedWatching', 'totalSegmentImpressions']
+
+
+def retention(rows):
+    """YouTube's answer to the retention report, as it looks for real (30 Dec 2026)."""
+    r = {'kind': 'youtubeAnalytics#resultTable', 'columnHeaders': [{'name': n} for n in RETENTION]}
+    return r if rows is None else {**r, 'rows': rows}
+
+
+class TestYouTubeCurve(unittest.TestCase):
+    """0.21: YouTube's retention report -> the curve PostKaro keeps. No network: the request itself is a stand-in."""
+    ROWS = [[(i + 1) / 100, 1.31194 - i / 100, 0.6, 1200 if i == 0 else 0, 10, 1500 - 10 * i] for i in range(100)]
+
+    def ask(self, answer):
+        """curve() with a made-up answer (or an exception) -> (its result, what it asked YouTube for)."""
+        from unittest import mock
+        from postkaro.platforms import youtube
+        asked = {}
+
+        class Service:
+            def reports(self):
+                return self
+
+            def query(self, **kw):
+                asked.update(kw)
+                return self
+
+            def execute(self, num_retries=0):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        post = {'remote_id': 'VID', 'posted_at': '2026-12-20T03:00:00Z'}
+        with mock.patch.object(youtube, '_creds', return_value=None), \
+                mock.patch('googleapiclient.discovery.build', return_value=Service()):
+            return youtube.YouTube().curve(post, {'account_id': 'UC1'}), asked
+
+    def refused(self, status, reason, message):
+        from googleapiclient.errors import HttpError
+        body = {'error': {'code': status, 'message': message, 'errors': [{'reason': reason, 'message': message}]}}
+        e = HttpError(type('Resp', (dict,), {'status': status, 'reason': message})(), json.dumps(body).encode())
+        with self.assertRaises(PlatformError) as err:
+            self.ask(e)
+        return err.exception
+
+    def test_a_hundred_points(self):
+        c, asked = self.ask(retention(list(reversed(self.ROWS))))              # any order: kept from start to end
+        self.assertEqual((c['points'], c['plays']), (100, 1200))
+        self.assertEqual((c['at'][0], c['at'][-1]), (0.01, 1.0))
+        self.assertEqual(c['watching'][0], 1.3119)                             # over 1: people went back
+        self.assertEqual((c['relative'][5], c['stopped'][5], c['seen'][99]), (0.6, 10, 510))
+        self.assertTrue(all(len(c[k]) == 100 for k in ('at', 'watching', 'relative', 'started', 'stopped', 'seen')))
+        self.assertEqual((asked['dimensions'], asked['filters']), ('elapsedVideoTimeRatio', 'video==VID'))
+        self.assertEqual(asked['startDate'], '2026-12-19')   # 03:00 UTC is still the 19th at YouTube (US Pacific days)
+
+    def test_too_few_viewers_is_an_answer(self):
+        for rows in ([], None):                                                # an empty list, or no 'rows' at all
+            self.assertEqual(self.ask(retention(rows))[0], {'points': 0, 'note': 'not enough viewers yet'})
+
+    def test_refused_in_plain_words(self):
+        self.assertIn('Analytics API is off', str(self.refused(
+            403, 'accessNotConfigured', 'YouTube Analytics API has not been used in project 1 before or it is disabled.')))
+        self.assertIn('Reconnect', str(self.refused(403, 'insufficientPermissions', 'Insufficient Permission')))
+        busy = self.refused(500, 'backendError', 'Internal error encountered.')
+        self.assertTrue(busy.retry)
+        self.assertIn('busy', str(busy))
+
+
 @unittest.skipUnless(HAS_FFMPEG, 'needs ffmpeg to make test videos')
 class TestCatchUp(Base):
     """0.12: the missed posts go out one at a time, a gap apart, whenever the computer is on."""

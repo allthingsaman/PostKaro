@@ -37,6 +37,7 @@ class Platform:
     upload_ahead = None                # how long before the time the upload may start (None: any time)
     max_ahead = None                   # remote_schedule only: the farthest ahead the platform accepts
     min_ahead = timedelta(0)           # a time closer than this is posted at once
+    curves = False                     # True: it says who is still watching at each point of a video (curve())
 
     def check(self, account):
         """Is the login working? -> {'ok': bool, 'name': str, 'expires': iso or None, 'problem': str or None}"""
@@ -79,6 +80,12 @@ class Platform:
         saves, avg_view_pct, avg_view_s, skip_rate, subscribers, plus 'window_days' (how many days they cover) and
         'missing': [{'what', 'fix': 'enable' | 'reconnect' | 'later', 'link'?}] for numbers it couldn't read."""
         raise PlatformError(f'{self.name} gives no numbers in PostKaro yet.')
+
+    def curve(self, post, account):
+        """0.21, only where `curves` is True (YouTube): who is still watching at each point of the live video, from the
+        upload until now. -> {'points': 100, 'plays': how many plays it is based on, 'at': [0.01 ... 1.0], 'watching':
+        [...], ...}, or {'points': 0, 'note': why} when there is nothing to show yet: that is an answer, not an error."""
+        raise PlatformError(f'{self.name} gives no curve of who is still watching.')
 
     def apply_cover(self, post, account):
         """Set the clip's custom thumbnail on the uploaded video, if this platform can and it isn't set yet.

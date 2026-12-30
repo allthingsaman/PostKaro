@@ -175,6 +175,15 @@ KEYS = {'views': 'views', 'engagedViews': 'engaged_views', 'averageViewDuration'
         'averageViewPercentage': 'avg_view_pct', 'shares': 'shares', 'likes': 'likes', 'comments': 'comments',
         'subscribersGained': 'subscribers'}
 
+# 0.21: the retention report, YouTube's 100 points over the video. Checked with real requests on 30 Dec 2026: the five
+# go in one request, but not together with views (400); each point is the END of its hundredth (0.01 = the first 1%);
+# the plays it is based on are the sum of startedWatching (engaged plays, within 1% of engagedViews); a video with
+# fewer than about 1,000 engaged plays gets an empty list (measured on Shorts; YouTube names no number)
+CURVE = ('audienceWatchRatio,relativeRetentionPerformance,startedWatching,stoppedWatching,totalSegmentImpressions')
+CURVE_KEYS = {'elapsedVideoTimeRatio': 'at', 'audienceWatchRatio': 'watching', 'relativeRetentionPerformance': 'relative',
+              'startedWatching': 'started', 'stoppedWatching': 'stopped', 'totalSegmentImpressions': 'seen'}
+FEW = 'not enough viewers yet'
+
 
 def analytics_problem(e):
     """Why the YouTube Analytics numbers can't be read, as {'what', 'fix', 'link'?}."""
@@ -423,6 +432,41 @@ class YouTube(Platform):
         except Exception as e:
             out['missing'].append({'what': 'watched %, shares', 'fix': 'later', 'why': _short(e)})
         return out
+
+    curves = True
+
+    def curve(self, post, account):
+        """0.21: who is still watching at each of 100 points, from the upload until now (one YouTube Analytics request).
+        'watching': the share still watching (over 1 where people go back); 'relative': 0 to 1 against all YouTube
+        videos of about this length (0.5 = the middle); 'started', 'stopped', 'seen': plays that began, ended or
+        passed there. Too few viewers: 'points' 0 and a note."""
+        from googleapiclient.discovery import build
+        from googleapiclient.errors import HttpError
+        creds = _creds(account)
+        # YouTube's days are US Pacific ones: the upload's UTC date can be a day too late and lose the first hours.
+        # A day earlier is always safe (nobody watched before the upload)
+        start = db.parse(post['posted_at']) - timedelta(days=1)
+        try:
+            a = build('youtubeAnalytics', 'v2', credentials=creds, cache_discovery=False)
+            q = a.reports().query(ids='channel==MINE', startDate=start.date().isoformat(),
+                                  endDate=db.now().date().isoformat(), dimensions='elapsedVideoTimeRatio', metrics=CURVE,
+                                  filters=f"video=={post['remote_id']}").execute(num_retries=2)   # it answers 500 at times
+        except HttpError as e:
+            fix = analytics_problem(e)['fix']
+            if fix == 'enable':
+                raise PlatformError('The YouTube Analytics API is off in your Google project (Posted has the link).')
+            if fix == 'reconnect':
+                raise PlatformError('The YouTube login may not read its numbers: press Reconnect in Accounts.')
+            raise _err(e)
+        except Exception as e:
+            raise _err(e)
+        names = [CURVE_KEYS.get(h['name']) for h in q.get('columnHeaders', [])]
+        rows = q.get('rows') or []                       # nothing to show: an empty list, or no 'rows' at all
+        if not rows or 'at' not in names:
+            return {'points': 0, 'note': FEW}
+        rows = sorted(rows, key=lambda r: r[names.index('at')])
+        out = {k: [round(r[i], 4) if isinstance(r[i], float) else r[i] for r in rows] for i, k in enumerate(names) if k}
+        return {'points': len(rows), 'plays': sum(n or 0 for n in out.get('started', [])), **out}
 
     def apply_cover(self, post, account):
         """The clip's custom thumbnail (after processing, which poll() has seen by then). 50 quota units."""
