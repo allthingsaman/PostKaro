@@ -118,17 +118,25 @@ def cmd_service(a):
 
 
 def cmd_stats(a):
-    """Read the live posts' numbers now (the due ones, or --all), or print them as JSON for ClipKaro."""
+    """Read the live posts' numbers now (the due ones, or --all), or print them as JSON for ClipKaro and EditKaro."""
     from . import stats
+    if a.curves and not a.json:
+        raise ValueError('--curves goes with --json:  python run.py stats --json --curves')
     if a.json:
-        print(json.dumps({'posts': stats.export(), 'gaps': stats.gaps()}, ensure_ascii=False))
+        print(json.dumps({'posts': stats.export(with_curves=a.curves), 'gaps': stats.gaps()}, ensure_ascii=False))
         return
     def say(p, d):
         n = stats.numbers(d) if not d.get('error') else {}
         print(f"   {p['platform']:<9} post {p['id']:<5} " + (f"error: {d['error']}" if d.get('error') else
               ' · '.join(f'{k} {v}' for k, v in n.items() if v is not None)), flush=True)
     n = stats.run(everything=a.all, say=say)
+    def say_curve(p, d):
+        print(f"   {p['platform']:<9} post {p['id']:<5} who kept watching: " + (f"error: {d['error']}" if d.get('error') else
+              f"{d['points']} points, from {d['plays']} plays" if d['points'] else d['note']), flush=True)
+    c = stats.run_curves(everything=a.all, say=say_curve)
     print(f'-> read the numbers of {n} live post(s)')
+    if c:
+        print(f'-> read who kept watching in {c} long video(s)')
     for g in stats.gaps():
         how = {'enable': f"turn on the YouTube Analytics API: {g.get('link')}",
                'reconnect': 'Reconnect it in Accounts (it asks for read-only permission to its numbers)'}.get(g['fix'], g.get('why', 'later'))
@@ -164,6 +172,8 @@ def main(argv=None):
     st = sub.add_parser('stats', help='read how the live posts did (views, watched %%, shares); --json for ClipKaro')
     st.add_argument('--all', action='store_true', help='read every live post now, not only the due ones')
     st.add_argument('--json', action='store_true', help='print the results as JSON (ClipKaro reads them)')
+    st.add_argument('--curves', action='store_true', help='with --json: also who is still watching at each point of '
+                    'your YouTube videos over 3 minutes (EditKaro reads it)')
     fv = sub.add_parser('full-video', help='add the "Full video" line to the posts of videos added before')
     fv.add_argument('--dry', action='store_true', help='only count, change nothing')
     sv = sub.add_parser('service', help='start PostKaro by itself at login: on / off / status')

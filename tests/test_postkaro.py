@@ -714,6 +714,37 @@ class TestCurves(Base):
         self.assertIn('not connected', stats.curves(pid)[0]['data']['error'])
         self.assertEqual(self.asked, [])                                                   # never asked with another login
 
+    def command(self, *args):
+        """run.py stats ... -> what it prints."""
+        import contextlib
+        import io
+        from postkaro import cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(['stats', *args])
+        return out.getvalue()
+
+    def test_handed_to_editkaro(self):
+        old, young = self.live(7.1), self.live(1)
+        self.answer = {'points': 0, 'note': 'not enough viewers yet'}
+        stats.read_curve(db.post(old), db.now() - timedelta(days=4))                       # day 3: too few
+        self.answer = CURVE
+        said = self.command()                                                              # reads what is due
+        self.assertIn('who kept watching: 3 points, from 1500 plays', said)
+        self.assertIn('read who kept watching in 1 long video(s)', said)
+        posts = {p['post']: p for p in json.loads(self.command('--json', '--curves'))['posts']}
+        self.assertEqual([(c['points'], round(c['age_days'])) for c in posts[old]['curves']], [(0, 3), (3, 7)])
+        self.assertEqual(posts[old]['curves'][1]['watching'], CURVE['watching'])
+        self.assertEqual((posts[old]['project'], posts[old]['kit'], posts[old]['duration']), ('video-1', '/kit/1', 1500.0))
+        self.assertEqual(posts[young]['curves'], [])
+        plain = json.loads(self.command('--json'))['posts']                                # ClipKaro gets what it always got
+        self.assertEqual(plain, [{k: v for k, v in p.items() if k != 'curves'} for p in posts.values()])
+
+    def test_curves_only_with_json(self):
+        with self.assertRaises(SystemExit):
+            self.assertIn('--json', self.command('--curves'))
+        self.assertEqual(self.asked, [])
+
     def test_a_curve_never_touches_the_numbers(self):
         pid = self.live(3.1)
         self.answer = PlatformError('no')

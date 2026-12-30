@@ -177,8 +177,10 @@ def numbers(d):
     return out
 
 
-def export():
-    """Every live post with its best reading, for ClipKaro (run.py stats --json)."""
+def export(with_curves=False):
+    """Every live post with its best reading, for ClipKaro (run.py stats --json). with_curves (0.21, `--curves`, for
+    EditKaro): also 'curves', every kept curve, oldest first; an empty list where there is none (Shorts, other
+    platforms, a video under 3 days old). Its last one with points covers the most viewers."""
     rows = []
     for p in db.rows("SELECT p.id, p.platform, p.account, p.posted_at, p.url, c.no, c.duration, c.title, c.score, "
                      "c.facts, b.kit, b.project, p.clip_id FROM posts p JOIN clips c ON c.id=p.clip_id "
@@ -192,6 +194,8 @@ def export():
                      'facts': json.loads(p['facts']) if p.get('facts') else None,
                      'age_days': b['age_days'] if b else None,
                      'numbers': numbers(b['data']) if b else None, 'raw': b['data'] if b else None})
+        if with_curves:
+            rows[-1]['curves'] = [{'taken': r['taken'], 'age_days': r['age_days'], **r['data']} for r in curves(p['id'])]
     return rows
 
 
