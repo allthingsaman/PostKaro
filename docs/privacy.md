@@ -19,10 +19,11 @@ people who make PostKaro never receive your videos, your account information or 
 | Service | Access | Used only to |
 |---|---|---|
 | YouTube (Google) | "Manage your YouTube account" | Upload the clips you choose to your channel; set their title, description and posting time; check that they went live; change or delete a post you cancel before it goes live; show your channel's name. |
-| Facebook (Meta) | Your Pages and permission to post on them | Upload the Reels you choose to the Page you choose, and check they went live. |
-| Instagram (Meta) | Your Instagram professional account and permission to publish | Upload and publish the Reels you choose, and check they went live. |
+| YouTube Analytics (Google) | "View YouTube Analytics reports", read only | Show you how the videos you posted with PostKaro did: views, likes, comments, shares, how much was watched, and at which points people kept watching or left. These are totals; they name no viewer. |
+| Facebook (Meta) | Your Pages and permission to post on them | Upload the Reels you choose to the Page you choose, check they went live, and show you how they did (totals such as views, likes and watch time). |
+| Instagram (Meta) | Your Instagram professional account and permission to publish | Upload and publish the Reels you choose, check they went live, and show you how they did (totals such as views, likes and watch time). |
 
-PostKaro does **not** read your messages, comments, followers, analytics or other videos. It does not
+PostKaro does **not** read your messages, the text of comments, who your followers are, or your other videos. It does not
 post anything you did not schedule yourself.
 
 ## Where your data is kept

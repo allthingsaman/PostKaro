@@ -131,6 +131,9 @@ The **Posted** page shows each post's views, how much people watched, shares and
 after it went live. ClipKaro uses them to learn which clips work on your channels (`python run.py learn` in
 ClipKaro). Give PostKaro the extra permissions the Posted page asks for once: more numbers, better learning.
 
+For YouTube videos over 3 minutes it also reads where people kept watching and where they left (0.21), for EditKaro.
+YouTube gives that only to videos with about 1,000 real plays or more, so a small video has none: that is not a fault.
+
 ---
 
 ## 7. Don't

@@ -10,7 +10,8 @@ postkaro/
   worker.py              the background loop: moves each post along, checks logins, sends notifications
   kit.py                 reads post.json or a ClipKaro project folder into drafts
   studio.py              the Studio: asks ClipKaro to change one clip and make it again, follows the job
-  stats.py               how live posts did: reads their numbers at 1, 3, 7, 28 days (a background thread)
+  stats.py               how live posts did: reads their numbers at 1, 3, 7, 28 days (a background thread), and who
+                         kept watching the long YouTube videos (0.21)
   planner.py             "Plan for me", "Spread over" and "One every" (spread, with every= since 0.17);
                          posting hours (0.19: hours, advance, between, series)
   rules.py               each platform's limits (errors block, warnings only show)
@@ -356,6 +357,25 @@ or shares, instead of a wrong 0 (0.14.2).
 latest reading can predate the fix. A gap is left out once a newer good reading of the same login has those numbers
 (`login_of`: the YouTube Analytics API is per Google project, so any channel's reading counts; a Reconnect is per
 YouTube channel or per Meta login; a post with no recorded account counts for the whole platform).
+**Who kept watching (0.21, for EditKaro).** After the numbers, the same thread reads the curve of each live YouTube
+video over 3 minutes (`CURVE_OVER`) at 3, 7 and 28 days (`CURVE_DAYS`; YouTube's data is 2 to 3 days late, so day 1
+has none). `YouTube.curve()` makes one request to the YouTube Analytics API: dimension `elapsedVideoTimeRatio`, one
+video, from a day before the upload (YouTube's days are US Pacific ones) until today. So each curve holds everything
+since the upload, and a later one replaces an earlier one. The table `curves` (post, time, age in days, JSON) holds:
+- `points`: 100, or 0 with a `note` when there are not enough viewers. That is an answer, not an error.
+- `plays`: how many plays it is based on: the sum of `started`, within 1% of YouTube's `engagedViews`. Plays, not
+  people: someone who comes back counts again.
+- lists of 100: `at` (0.01 to 1.0, the END of each hundredth of the video), `watching` (the share still watching; over
+  1 where people go back), `relative` (0 to 1 against YouTube videos of about this length, 0.5 = the middle),
+  `started`, `stopped`, `seen` (plays that began, ended or passed there).
+- `error` when it couldn't be read. That doesn't use up the day: `curves_due()` asks again after 12 hours
+  (`CURVE_AGAIN`) until the video is 35 days old. A video older than that gets one try.
+
+`run.py stats --json --curves` adds `curves` (oldest first, an empty list where there is none) to each post; without
+`--curves` the answer is the one ClipKaro always got. A platform says it has curves with `curves = True`.
+Checked with real requests (30 December 2026): the five metrics go in one request, but views can't be asked with
+them (error 400); YouTube answers 500 at times, so the request is repeated twice; Shorts with up to about 900 engaged
+plays had no curve, those from about 1,100 had one.
 Measured on the owner's 392 live posts (23 November): YouTube views, likes and comments and Instagram / Facebook
 likes and comments read with the existing logins; the rest waits for the API switch and a Reconnect.
 

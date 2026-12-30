@@ -336,6 +336,14 @@ What PostKaro can read depends on your logins. Likes and comments always work. F
   press **Reconnect** on YouTube once.
 - **Instagram and Facebook:** press **Reconnect** once and allow everything (two read-only permissions).
 
+**Who kept watching (0.21):** of your YouTube videos over 3 minutes, PostKaro also reads how many people are still
+watching at each of 100 points, 3, 7 and 28 days after the upload. EditKaro uses it to see which moments kept your
+viewers and where they left. You don't have to do anything: it needs the same two YouTube steps as above.
+- **YouTube gives this only to videos with enough viewers.** We measured about 1,000 real plays (YouTube names no
+  number). Below that PostKaro notes "not enough viewers yet" and asks again at the next of the three days.
+- If YouTube is busy or a login needs fixing, it tries again 12 hours later.
+- Nothing about it is on the page. `python3 run.py stats --json --curves` shows it.
+
 **Most views first (0.18):** the list on Posted can be sorted by views (the menu above the list). PostKaro
 remembers your choice. Posts with no numbers yet come last.
 
@@ -514,6 +522,7 @@ python3 run.py serve                       run it in this window (to see errors)
 python3 run.py post-now <folder> [--dry]   (for ClipKaro's live clipping) add a project and post it everywhere now;
                                            --dry only lists what it would post
 python3 run.py stats [--all] [--json]      read how the live posts did now (--all: every one); --json for ClipKaro
+python3 run.py stats --json --curves       the same, with who kept watching your long YouTube videos (for EditKaro)
 python3 run.py full-video [--dry]          add the "Full video" line to the posts of videos added before 0.14
                                            (never to one already uploaded); --dry only counts
 ```
