@@ -91,7 +91,7 @@ Meta One, paid) and Business Verification don't lift posting limits. With Meta, 
 | Every clip of a video on another channel, account or Page | The list beside the platform under **Where**, in **All clips of this video** at the top (one clip: the list in its own box). |
 | To be sure where everything goes before it goes out | Press **Schedule**: its window lists every post with its time and account, and warns about a wrong or mixed account. **Go back** if something is off. |
 | A different thumbnail | Pause on a frame → **Use this frame**, or **Upload image** (Instagram takes only a frame). |
-| A clip to start or end on another word, a caption word fixed, other framing, an emoji or sound off, a part cut out, a moment added, a B-roll piece off | **Fix** → the **Studio** → **Make the clip again** (about a minute; ClipKaro's code, no Claude). **Undo last change** if you don't like it. |
+| A clip to start or end on another word, a caption word fixed, other framing, an emoji or sound off, a part cut out, a moment added, a B-roll piece off, a meme or other added thing off | **Fix** → the **Studio** → **Make the clip again** (about a minute; ClipKaro's code, no Claude). **Undo last change** if you don't like it. |
 | A clip gone | The bin icon (it waits under **Removed clips**; **Restore** brings it back). |
 
 Ask Claude only for what needs judgement: new clips, a new edit, new posting texts.

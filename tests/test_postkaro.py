@@ -442,6 +442,13 @@ class TestStudio(Base):
             self.assertEqual(self.wait(studio.start(c['id'], {'order': order}))['state'], 'done')
             self.assertEqual(json.loads((root / 'last-changes.json').read_text()), {'order': order})
 
+    def test_the_added_things_switch_goes_to_clipkaro_as_is(self):
+        root, bid = self.clipkaro()                    # 0.22.0: ClipKaro's decorated clips, one switch per thing
+        c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))
+        for off in ([0, 2], []):
+            self.assertEqual(self.wait(studio.start(c['id'], {'decor_off': off}))['state'], 'done')
+            self.assertEqual(json.loads((root / 'last-changes.json').read_text()), {'decor_off': off})
+
     def test_lines_for_add_a_moment(self):
         root, bid = self.clipkaro()
         c = db.one('SELECT * FROM clips WHERE batch_id=? AND no=1', (bid,))

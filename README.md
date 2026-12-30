@@ -314,6 +314,8 @@ from a ClipKaro project folder (ClipKaro v2.10 or newer): PostKaro asks ClipKaro
   then **Add**; it plays in its place in time.
 - **B-roll** (0.10.1, ClipKaro v2.14): a clip with pictures or trailer pieces over the speaker lists them; switch
   one off to show the speaker there again (for example after a copyright claim on a trailer piece).
+- **Added things** (0.22.0, a newer ClipKaro): a gaming clip with a meme, your face large, a frozen or grey
+  moment or a drawn joke lists them; switch one off to leave it out.
 - **Hook first** (0.18.1, ClipKaro v2.18): a clip that opens on a line said later, then goes back, has an **Open on
   the hook** switch under Start and End. Switch it off to play the clip in the order it was said; on again puts
   the hook back.

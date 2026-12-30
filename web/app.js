@@ -1875,6 +1875,7 @@ function stChanges() {                                   // the pending changes 
   if (c.whooshes != null) out.whooshes = c.whooshes;
   if (c.order) out.order = c.order;                      // hook first (ClipKaro v2.18): 'normal' or 'hook'
   if (c.broll) out.broll_off = [...c.broll];
+  if (c.decor) out.decor_off = [...c.decor];               // added things (ClipKaro, decorated clips)
   if (c.cuts.length) out.cut = c.cuts.map(x => [x.a, x.b]);
   if (c.adds.length) out.add = c.adds.map(x => [x.a, x.b]);
   if (c.emojiAdd.length) out.emoji_add = c.emojiAdd.map(x => [x.word, x.char, x.at]);
@@ -1885,7 +1886,7 @@ function stChanges() {                                   // the pending changes 
 function stCount() {
   const c = stChanges();
   return (c.start != null) + (c.end != null) + !!c.framing + (c.words || []).length + (c.whooshes != null) + !!c.order
-    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.broll_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
+    + (c.emoji_off ? 1 : 0) + (c.moods_off ? 1 : 0) + (c.broll_off ? 1 : 0) + (c.decor_off ? 1 : 0) + (c.cut || []).length + (c.add || []).length
     + (c.emoji_add || []).length + (c.sfx_add || []).length;
 }
 
@@ -1930,6 +1931,7 @@ function studioDraw() {
   const hookNow = !!d.order && d.order !== 'plain';      // the clip opens on a hook said later (ClipKaro v2.18)
   const hookOn = c.order ? c.order === 'hook' : hookNow;
   const brollOff = c.broll ?? new Set((d.broll || []).filter(b => !b.on).map(b => b.i));
+  const decorOff = c.decor ?? new Set((d.decor || []).filter(x => !x.on).map(x => x.i));
   const FR = {auto: 'Automatic', left: 'Left person', right: 'Right person', center: 'Centre', split: 'Both people', full: 'Whole picture'};
   const n = stCount();
   const mom = ST.mom;
@@ -2039,6 +2041,13 @@ function studioDraw() {
             ${brollOff.has(b.i) ? '' : 'checked'}><span class="track"></span><span>${esc(b.what)}${b.clip_t != null ? ` at ${b.clip_t.toFixed(1)} s` : ''}
             <span class="faint">${esc(b.credit)}</span></span></label>`).join('')}</div>
         </section>` : ''}
+        ${(d.decor || []).length ? `<section class="panel studio-panel">
+          <h2>Added things</h2>
+          <p class="hint">What ClipKaro added to this clip: a meme, your face large, a frozen or grey moment, a
+            drawn joke. Switch one off to leave it out.</p>
+          <div class="toggles">${d.decor.map(x => `<label class="switch"><input type="checkbox" data-decor="${x.i}"
+            ${decorOff.has(x.i) ? '' : 'checked'}><span class="track"></span><span>${esc(x.what)}${x.clip_t != null ? ` at ${x.clip_t.toFixed(1)} s` : ''}</span></label>`).join('')}</div>
+        </section>` : ''}
       </div>
     </div>`;
   $('#st-go').onclick = () => studioRun(false);
@@ -2085,6 +2094,13 @@ function studioDraw() {
     if (i.checked) off.delete(k); else off.add(k);
     const was = new Set((d.broll || []).filter(b => !b.on).map(b => b.i));
     ST.ch.broll = off.size === was.size && [...off].every(x => was.has(x)) ? null : off;
+    studioDraw();
+  });
+  $$('[data-decor]').forEach(i => i.onchange = () => {
+    const off = new Set(decorOff), k = +i.dataset.decor;
+    if (i.checked) off.delete(k); else off.add(k);
+    const was = new Set((d.decor || []).filter(x => !x.on).map(x => x.i));
+    ST.ch.decor = off.size === was.size && [...off].every(x => was.has(x)) ? null : off;
     studioDraw();
   });
   const hk = $('#st-hook');

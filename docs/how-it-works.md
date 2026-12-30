@@ -323,7 +323,9 @@ framing, emojis, sounds); `POST .../apply {changes}` and `.../undo` start a job 
 `studio --apply -` (changes on stdin) or `--undo` and reads its `STEP` / `RESULT` lines; `GET /api/studio/job/{id}`
 is what the page polls; `GET /api/studio/clip/{id}/lines?from=&to=` or `?q=` gives transcript lines for "Add a
 moment" (0.9.1; `studio --lines` / `--find`, at most 15 minutes at a time). A clip's b-roll pieces (ClipKaro v2.14)
-come in the clip's `broll` list and are switched off with `broll_off` (0.10.1). A clip that opens on a hook said
+come in the clip's `broll` list and are switched off with `broll_off` (0.10.1). What ClipKaro added to a gaming
+clip (a meme, a large face, a grey moment ...) comes in `decor` and is switched off with `decor_off` (0.22.0); an
+older ClipKaro sends no `decor`, so the panel isn't there. A clip that opens on a hook said
 later (ClipKaro v2.18) comes with `order` (`move`, `twice`, `reorder`; `plain` otherwise), `order_label` and
 `can_hook_order`; the "Open on the hook" switch sends `{"order": "normal"}` or `{"order": "hook"}` (0.18.1). One job per clip at a time (ClipKaro also locks the video). A change is refused while
 a post of the clip is uploading, processing, waiting or publishing (the platform has the old copy: cancel
