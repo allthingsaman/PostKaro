@@ -32,7 +32,7 @@ PER_ROUND = 25                       # ... and reads at most this many posts a r
 MAX_AGE = 35                         # older posts are read once (for the history), then left alone
 CURVE_DAYS = (3, 7, 28)              # 0.21: who is still watching; YouTube has nothing sooner (it is 2 to 3 days late)
 CURVE_OVER = 180                     # ... only of videos longer than 3 minutes: a Short is too short to learn moments from
-CURVE_AGAIN = timedelta(hours=12)    # ... and when a read failed (YouTube busy, a login to fix), try again after this
+AGAIN = timedelta(hours=12)          # a curve, or a correction, that couldn't be read (YouTube busy): try again after this
 
 
 def age_days(p, now=None):
@@ -45,10 +45,20 @@ def readings(pid):
             for r in db.rows('SELECT taken, age_days, data FROM stats WHERE post_id=? ORDER BY taken', (pid,))]
 
 
+def lost_hours(rs, now):
+    """0.21.1: a YouTube post whose 7-day numbers were all read the old way (no 'from'), which lost the first hours of
+    many: read it once more. After 3 tries without an answer (the video is gone) it is left alone."""
+    weeks = [i for i, r in enumerate(rs) if r['data'].get('week')]
+    if not weeks or any(rs[i]['data']['week'].get('from') for i in weeks):
+        return False
+    tries = rs[weeks[-1] + 1:]
+    return len(tries) < 3 and (not tries or now - db.parse(tries[-1]['taken']) >= AGAIN)
+
+
 def due(now=None, everything=False):
-    """Live posts whose next reading is due, oldest checkpoint first."""
+    """Live posts whose next reading is due, oldest first; then those whose old 7-day numbers need a correction."""
     now = now or db.now()
-    out = []
+    out, again = [], []
     for p in db.rows("SELECT p.*, c.duration FROM posts p JOIN clips c ON c.id=p.clip_id "
                      "WHERE p.state='live' AND p.posted_at IS NOT NULL ORDER BY p.posted_at"):
         age = age_days(p, now)
@@ -61,11 +71,11 @@ def due(now=None, everything=False):
         if last is None:
             out.append(p)                         # never read: once now (an older post gets its history)
             continue
-        if age > MAX_AGE:
-            continue
-        if any(last['age_days'] < c <= age for c in CHECKPOINTS):
+        if age <= MAX_AGE and any(last['age_days'] < c <= age for c in CHECKPOINTS):
             out.append(p)
-    return out
+        elif p['platform'] == 'youtube' and lost_hours(readings(p['id']), now) and db.post_account(p):
+            again.append(p)
+    return out + again
 
 
 def read_one(p, now=None):
@@ -105,7 +115,7 @@ def curves(pid):
 
 def curves_due(now=None, everything=False):
     """Live long videos whose curve is due, oldest first. A failed read doesn't use up its day: it is tried again
-    after CURVE_AGAIN, while the video is young enough. An older video gets one try, for the history."""
+    after AGAIN, while the video is young enough. An older video gets one try, for the history."""
     now = now or db.now()
     out = []
     for p in db.rows("SELECT p.*, c.duration FROM posts p JOIN clips c ON c.id=p.clip_id WHERE p.state='live' AND "
@@ -117,7 +127,7 @@ def curves_due(now=None, everything=False):
         read = [r for r in had if not r['data'].get('error')]
         if everything or not had:
             out.append(p)
-        elif age > MAX_AGE or had[-1] not in read and now - db.parse(had[-1]['taken']) < CURVE_AGAIN:
+        elif age > MAX_AGE or had[-1] not in read and now - db.parse(had[-1]['taken']) < AGAIN:
             continue
         elif not read or any(read[-1]['age_days'] < c <= age for c in CURVE_DAYS):
             out.append(p)
@@ -148,10 +158,15 @@ def run_curves(limit=PER_ROUND, everything=False, say=None):
 
 
 def best(rs):
-    """The reading closest to day 7 (a later one rather than an earlier one), else the latest."""
+    """The reading closest to day 7 (a later one rather than an earlier one), else the latest.
+    0.21.1: YouTube's report always covers the first 7 days, and is 2 to 3 days late: there the latest reading is the
+    fullest. Its 'age_days' is then the days it covers (7 at most), so posts are still compared at the same age."""
     rs = [r for r in rs if not r['data'].get('error')]
     if not rs:
         return None
+    week = [r for r in rs if (w := r['data'].get('week') or {}).get('from') and (w.get('engaged_views') or w.get('views'))]
+    if week:
+        return {**week[-1], 'age_days': week[-1]['data']['week']['days']}
     late = [r for r in rs if r['age_days'] >= 7]
     return min(late, key=lambda r: r['age_days']) if late else rs[-1]
 

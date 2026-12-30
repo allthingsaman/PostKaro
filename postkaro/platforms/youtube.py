@@ -132,6 +132,12 @@ def _to_pacific_midnight(now=None):
     return (pt + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0) - pt
 
 
+def _pacific_day(t):
+    """The day YouTube Analytics files this moment under: its days are US Pacific ones."""
+    from zoneinfo import ZoneInfo
+    return t.astimezone(ZoneInfo('America/Los_Angeles')).date().isoformat()
+
+
 REASONS = {
     'insufficientPermissions': ('The login lacks YouTube permission.', None),
     'youtubeSignupRequired': ('This Google account has no YouTube channel.', None),
@@ -403,13 +409,15 @@ class YouTube(Platform):
 
     def stats(self, post, account):
         """Views, likes, comments (always); engaged views, watched %, shares over the first 7 days (YouTube Analytics,
-        when its API is on in your Google project and the login has its read-only permission)."""
+        when its API is on in your Google project and the login has its read-only permission).
+        0.21.1: the 7 days start when YouTube says the video went public ('from'), not when PostKaro saw it live (the
+        laptop can be off for hours), and on YouTube's own days: a UTC date lost the first hours of many posts."""
         from googleapiclient.discovery import build
         from googleapiclient.errors import HttpError
         creds = _creds(account)
         vid = post['remote_id']
         try:
-            r = _build(creds).videos().list(part='statistics', id=vid).execute()
+            r = _build(creds).videos().list(part='snippet,statistics', id=vid).execute()
         except Exception as e:
             raise _err(e)
         if not r.get('items'):
@@ -417,16 +425,16 @@ class YouTube(Platform):
         st = r['items'][0].get('statistics') or {}
         out = {'views': int(st.get('viewCount', 0)), 'likes': int(st.get('likeCount', 0)),
                'comments': int(st.get('commentCount', 0)), 'missing': []}
-        posted = db.parse(post['posted_at'])
-        end = min(db.now(), posted + timedelta(days=7))
+        live = db.parse((r['items'][0].get('snippet') or {}).get('publishedAt') or post['posted_at'])
+        end = min(db.now(), live + timedelta(days=7))
         try:
             a = build('youtubeAnalytics', 'v2', credentials=creds, cache_discovery=False)
-            q = a.reports().query(ids='channel==MINE', startDate=posted.date().isoformat(),
-                                  endDate=end.date().isoformat(), metrics=ANALYTICS, filters=f'video=={vid}').execute()
+            q = a.reports().query(ids='channel==MINE', startDate=_pacific_day(live),
+                                  endDate=_pacific_day(end), metrics=ANALYTICS, filters=f'video=={vid}').execute()
             names = [h['name'] for h in q.get('columnHeaders', [])]
             row = (q.get('rows') or [[0] * len(names)])[0]
             out['week'] = {KEYS[n]: v for n, v in zip(names, row) if n in KEYS}
-            out['week']['days'] = round((end - posted).total_seconds() / 86400, 1)
+            out['week'].update(days=round((end - live).total_seconds() / 86400, 1), **{'from': db.iso(live)})
         except HttpError as e:
             out['missing'].append(analytics_problem(e))
         except Exception as e:
@@ -443,9 +451,9 @@ class YouTube(Platform):
         from googleapiclient.discovery import build
         from googleapiclient.errors import HttpError
         creds = _creds(account)
-        # YouTube's days are US Pacific ones: the upload's UTC date can be a day too late and lose the first hours.
-        # A day earlier is always safe (nobody watched before the upload)
-        start = db.parse(post['posted_at']) - timedelta(days=1)
+        # from its planned time when PostKaro saw it live later (the laptop was off), and a day earlier, because
+        # YouTube's days are US Pacific ones. Too early is always safe: nobody watched before the upload
+        start = min(filter(None, (db.parse(post['posted_at']), db.parse(post.get('when_utc'))))) - timedelta(days=1)
         try:
             a = build('youtubeAnalytics', 'v2', credentials=creds, cache_discovery=False)
             q = a.reports().query(ids='channel==MINE', startDate=start.date().isoformat(),

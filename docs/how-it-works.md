@@ -369,7 +369,7 @@ since the upload, and a later one replaces an earlier one. The table `curves` (p
   1 where people go back), `relative` (0 to 1 against YouTube videos of about this length, 0.5 = the middle),
   `started`, `stopped`, `seen` (plays that began, ended or passed there).
 - `error` when it couldn't be read. That doesn't use up the day: `curves_due()` asks again after 12 hours
-  (`CURVE_AGAIN`) until the video is 35 days old. A video older than that gets one try.
+  (`AGAIN`) until the video is 35 days old. A video older than that gets one try.
 
 `run.py stats --json --curves` adds `curves` (oldest first, an empty list where there is none) to each post; without
 `--curves` the answer is the one ClipKaro always got. A platform says it has curves with `curves = True`.

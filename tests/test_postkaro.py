@@ -533,6 +533,66 @@ class TestNumbers(Base):
         add(ids[1], {'views': 11, 'missing': []})                          # the same channel, reconnected
         self.assertEqual(seen(), [])
 
+    OLD = {'views': 1041, 'missing': [], 'week': {'views': 13, 'engaged_views': 8, 'days': 7.0}}
+    NEW = {'views': 1041, 'missing': [], 'week': {'views': 1040, 'engaged_views': 477, 'days': 7.0, 'from': '2026-11-20T03:00:00Z'}}
+
+    def reading(self, pid, age, data, taken=None):
+        db.run('INSERT INTO stats (post_id, taken, age_days, data) VALUES (?, ?, ?, ?)',
+               (pid, db.iso(taken or db.now()), age, json.dumps(data)))
+
+    def test_old_7_day_numbers_are_read_once_more(self):
+        """0.21.1: numbers read before the fix lost the first hours of many posts: corrected in the background."""
+        ids, now = self.live_posts()                                       # 8 days old, and 0.2
+        db.update_post(ids[1], posted_at=db.iso(now - timedelta(days=100)))
+        due = lambda later=0.0: [p['id'] for p in stats.due(now + timedelta(days=later))]
+        self.reading(ids[0], 7.0, self.OLD)
+        self.reading(ids[1], 28.0, self.OLD)
+        self.assertEqual(due(), [ids[1], ids[0]])                          # also a post older than 35 days
+        self.assertEqual(stats.numbers(stats.best(stats.readings(ids[0]))['data'])['reach'], 8)
+        self.fakes['youtube'].numbers = self.NEW
+        self.assertEqual(stats.run(), 2)
+        self.assertEqual(due(), [])                                        # once
+        b = stats.best(stats.readings(ids[1]))
+        self.assertEqual((stats.numbers(b['data'])['reach'], b['age_days']), (477, 7.0))      # its first 7 days: "day 7"
+        self.assertEqual(len(stats.readings(ids[1])), 2)                   # the old reading is kept
+
+    def test_a_correction_waits_behind_and_gives_up(self):
+        ids, now = self.live_posts()
+        db.update_post(ids[0], posted_at=db.iso(now - timedelta(days=100)))
+        db.update_post(ids[1], posted_at=db.iso(now - timedelta(days=3.1)))
+        self.reading(ids[0], 28.0, self.OLD)
+        self.reading(ids[1], 1.0, self.OLD)
+        due = lambda later=0.0: [p['id'] for p in stats.due(now + timedelta(days=later))]
+        self.assertEqual(due(), [ids[1], ids[0]])                          # today's reading first, though it is newer
+        self.reading(ids[1], 3.1, self.NEW)
+        for n in range(3):                                                 # the video is gone: 3 tries, 12 hours apart
+            self.assertEqual(due(n), [ids[0]])
+            self.reading(ids[0], 100 + n, {'error': 'YouTube no longer has this video'}, now + timedelta(days=n))
+            self.assertEqual(due(n + 0.4), [])
+        self.assertEqual(due(3.5), [])
+        self.assertEqual(stats.numbers(stats.best(stats.readings(ids[0]))['data'])['reach'], 8)   # better than nothing
+
+    def test_no_correction_without_its_login_or_report(self):
+        ids, now = self.live_posts()
+        self.reading(ids[0], 7.5, self.OLD)
+        db.run("UPDATE posts SET account='GONE' WHERE id=?", (ids[0],))
+        self.assertEqual(stats.due(now), [])                               # not connected any more: nothing to ask with
+        db.run("UPDATE posts SET account=NULL WHERE id=?", (ids[0],))
+        self.assertEqual([p['id'] for p in stats.due(now)], [ids[0]])
+        db.run('DELETE FROM stats')
+        self.reading(ids[0], 7.5, {'views': 5, 'missing': [{'what': 'x', 'fix': 'enable'}]})
+        self.assertEqual(stats.due(now), [])                               # it never had the report: nothing to correct
+
+    def test_the_fullest_week_counts(self):
+        """YouTube's report is 2 to 3 days late: the day 28 reading of the first 7 days is fuller than the day 7 one."""
+        week = lambda age, n, days=7.0: {'age_days': age, 'data': {'views': 900, 'week': {
+            'views': n, 'engaged_views': n, 'days': days, 'from': '2026-11-20T03:00:00Z'}}}
+        b = stats.best([week(3.0, 200, 3.0), week(7.1, 400), week(28.0, 460), {'age_days': 28.5, 'data': {'error': 'busy'}}])
+        self.assertEqual((b['data']['week']['views'], b['age_days']), (460, 7.0))
+        self.assertEqual(stats.best([week(3.0, 200, 3.0)])['age_days'], 3.0)
+        b = stats.best([week(7.1, 0), week(28.0, 0)])                      # no report: YouTube's counter, at day 7
+        self.assertEqual((stats.numbers(b['data'])['reach'], b['age_days']), (900, 7.1))
+
     def test_a_failed_read_is_kept_but_not_used(self):
         ids, now = self.live_posts()
         stats.run()                                                         # the fake raises: an error reading
@@ -577,6 +637,7 @@ def retention(rows):
 
 class TestYouTubeCurve(unittest.TestCase):
     """0.21: YouTube's retention report -> the curve PostKaro keeps. No network: the request itself is a stand-in."""
+    when = None
     ROWS = [[(i + 1) / 100, 1.31194 - i / 100, 0.6, 1200 if i == 0 else 0, 10, 1500 - 10 * i] for i in range(100)]
 
     def ask(self, answer):
@@ -597,7 +658,7 @@ class TestYouTubeCurve(unittest.TestCase):
                 if isinstance(answer, Exception):
                     raise answer
                 return answer
-        post = {'remote_id': 'VID', 'posted_at': '2026-12-20T03:00:00Z'}
+        post = {'remote_id': 'VID', 'posted_at': '2026-12-20T03:00:00Z', 'when_utc': self.when}
         with mock.patch.object(youtube, '_creds', return_value=None), \
                 mock.patch('googleapiclient.discovery.build', return_value=Service()):
             return youtube.YouTube().curve(post, {'account_id': 'UC1'}), asked
@@ -620,6 +681,10 @@ class TestYouTubeCurve(unittest.TestCase):
         self.assertEqual((asked['dimensions'], asked['filters']), ('elapsedVideoTimeRatio', 'video==VID'))
         self.assertEqual(asked['startDate'], '2026-12-19')   # 03:00 UTC is still the 19th at YouTube (US Pacific days)
 
+    def test_from_its_planned_time_when_seen_late(self):
+        self.when = '2026-12-16T03:00:00Z'                   # the laptop was off: PostKaro saw it live 4 days later
+        self.assertEqual(self.ask(retention([]))[1]['startDate'], '2026-12-15')
+
     def test_too_few_viewers_is_an_answer(self):
         for rows in ([], None):                                                # an empty list, or no 'rows' at all
             self.assertEqual(self.ask(retention(rows))[0], {'points': 0, 'note': 'not enough viewers yet'})
@@ -631,6 +696,54 @@ class TestYouTubeCurve(unittest.TestCase):
         busy = self.refused(500, 'backendError', 'Internal error encountered.')
         self.assertTrue(busy.retry)
         self.assertIn('busy', str(busy))
+
+
+class TestYouTubeWeek(unittest.TestCase):
+    """0.21.1: the first 7 days start when YouTube made the video public, on YouTube's own (US Pacific) days."""
+
+    def ask(self, published, posted):
+        from unittest import mock
+        from postkaro.platforms import youtube
+        asked = {}
+
+        class Service:
+            """Stands in for both services: videos().list() and reports().query()."""
+            def videos(self):
+                return self
+
+            def reports(self):
+                return self
+
+            def list(self, **kw):
+                self.answer = {'items': [{'statistics': {'viewCount': '1041', 'likeCount': '9', 'commentCount': '1'},
+                                          'snippet': {'publishedAt': published} if published else {}}]}
+                return self
+
+            def query(self, **kw):
+                asked.update(kw)
+                self.answer = {'columnHeaders': [{'name': 'views'}, {'name': 'engagedViews'}], 'rows': [[1040, 477]]}
+                return self
+
+            def execute(self, num_retries=0):
+                return self.answer
+        with mock.patch.object(youtube, '_creds', return_value=None), \
+                mock.patch('googleapiclient.discovery.build', side_effect=lambda *a, **k: Service()):
+            return youtube.YouTube().stats({'remote_id': 'VID', 'posted_at': posted}, {'account_id': 'UC1'}), asked
+
+    def test_the_first_hours_count(self):
+        d, asked = self.ask('2026-11-20T03:00:00Z', '2026-11-22T09:30:00Z')     # seen live 2 days late
+        self.assertEqual((asked['startDate'], asked['endDate']), ('2026-11-19', '2026-11-26'))   # 7 PM on the 19th there
+        self.assertEqual(d['week'], {'views': 1040, 'engaged_views': 477, 'days': 7.0, 'from': '2026-11-20T03:00:00Z'})
+        self.assertEqual((d['views'], d['likes'], d['missing']), (1041, 9, []))
+
+    def test_later_in_the_day_and_no_publish_time(self):
+        self.assertEqual(self.ask('2026-11-20T16:00:00Z', '2026-11-20T16:00:20Z')[1]['startDate'], '2026-11-20')
+        d, asked = self.ask(None, '2026-11-20T16:00:20Z')                       # YouTube didn't say: as PostKaro saw it
+        self.assertEqual((asked['startDate'], d['week']['from']), ('2026-11-20', '2026-11-20T16:00:20Z'))
+
+    def test_a_young_video(self):
+        t = db.iso(db.now() - timedelta(days=2))
+        self.assertEqual(self.ask(t, t)[0]['week']['days'], 2.0)
 
 
 CURVE = {'points': 3, 'plays': 1500, 'at': [0.33, 0.67, 1.0], 'watching': [1.2, 0.6, 0.3], 'relative': [0.6, 0.5, 0.4],
