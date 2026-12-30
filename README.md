@@ -330,6 +330,12 @@ channels (`python run.py learn` in ClipKaro). The first reading comes about 12 h
 post 7 or more days old shows its day 7 reading ("day 7" at the end), so clips are compared at the same age;
 today's total is in YouTube Studio or the app. "Watched 45%" means each view watched 45% of the clip on average.
 
+**YouTube numbers corrected (0.21.1):** YouTube's numbers of the first 7 days used to miss the first hours of many
+posts: those that went live before about 1:30 PM in India, or while the computer was off. PostKaro now counts from the
+moment YouTube made the video public, and reads your older posts once more by itself: 25 every 10 minutes, so a few
+hours for some hundred posts, while it runs. Most numbers go up. A few small ones go down: they were YouTube's plain
+view count, and now they are real plays like the rest.
+
 What PostKaro can read depends on your logins. Likes and comments always work. For the rest, one step each
 (the Posted page tells you when it's needed, and stops telling you once a newer reading has the numbers):
 - **YouTube:** switch on the **YouTube Analytics API** in your Google project (the notice has the link), then

@@ -350,6 +350,13 @@ Readings go into the `stats` table (post, time, age in days, JSON). `stats.numbe
 day 7 into the three numbers ClipKaro learns from (reach, watched %, shares per 1,000 views; likes and comments
 per 1,000 stand in until shares can be read); `run.py stats --json` hands every live post's best reading to
 ClipKaro; `stats.gaps()` says once per platform what is missing and how to unlock it (Posted shows it).
+**YouTube's first 7 days (0.21.1)** start at the video's `publishedAt` (kept as `week.from`), on US Pacific dates, which
+is how YouTube Analytics files its days (`_pacific_day()`). Before, they started at the UTC date of `posted_at`, the
+moment PostKaro *saw* the post live, and lost the first hours of many posts. `best()` takes the latest reading with such
+a week, because the report is 2 to 3 days late and the day 28 reading of the same 7 days is fuller; its `age_days` is
+then the days the report covers (7 at most). `lost_hours()` finds posts whose weeks were all read the old way (no
+`from`), and `due()` puts them behind the normal readings: once each, 3 tries 12 hours apart when no week comes back.
+Old readings stay in the table.
 When YouTube's 7-day report has no views but `videos.list` counts some (a Short with very few views, or a
 reading before the report is ready), `numbers()` uses the counter's views, likes and comments, with no watched %
 or shares, instead of a wrong 0 (0.14.2).
@@ -360,7 +367,7 @@ YouTube channel or per Meta login; a post with no recorded account counts for th
 **Who kept watching (0.21, for EditKaro).** After the numbers, the same thread reads the curve of each live YouTube
 video over 3 minutes (`CURVE_OVER`) at 3, 7 and 28 days (`CURVE_DAYS`; YouTube's data is 2 to 3 days late, so day 1
 has none). `YouTube.curve()` makes one request to the YouTube Analytics API: dimension `elapsedVideoTimeRatio`, one
-video, from a day before the upload (YouTube's days are US Pacific ones) until today. So each curve holds everything
+video, from a day before it went live (its planned time, when PostKaro saw it live later) until today. So each curve holds everything
 since the upload, and a later one replaces an earlier one. The table `curves` (post, time, age in days, JSON) holds:
 - `points`: 100, or 0 with a `note` when there are not enough viewers. That is an answer, not an error.
 - `plays`: how many plays it is based on: the sum of `started`, within 1% of YouTube's `engagedViews`. Plays, not
